@@ -107,7 +107,7 @@ def protein_features(sequences: list[str], k: int = KMER_K) -> sparse.csr_matrix
 
 
 def assemble_rows(
-    fingerprints: np.ndarray,
+    fingerprints: np.ndarray | sparse.csr_matrix,
     protein: sparse.csr_matrix,
     compound_index: np.ndarray,
     target_index: np.ndarray,
@@ -117,11 +117,23 @@ def assemble_rows(
     Built once for the whole dataset and then row-sliced per split: CSR row
     slicing is cheap, while rebuilding this for each of 65 splits would
     dominate the runtime.
+
+    `fingerprints` may be the dense bit array or an already-sparse copy of it.
+    The distinction is not cosmetic: densifying 190,339 x 2048 bits into CSR
+    costs ~3.2 s, which is invisible when this is called once per split and
+    ruinous when it is called once per query. D6' scores one query per held-out
+    positive, so it sparsifies once and passes the CSR in.
     """
     if len(compound_index) != len(target_index):
         raise ValueError("compound and target index arrays must be the same length")
-    molecule = sparse.csr_matrix(fingerprints)[compound_index]
-    return sparse.hstack([molecule, protein[target_index]], format="csr")
+    molecule = (
+        fingerprints.tocsr()        # a no-op when it already is CSR
+        if sparse.issparse(fingerprints)
+        else sparse.csr_matrix(fingerprints)
+    )
+    return sparse.hstack(
+        [molecule[compound_index], protein[target_index]], format="csr"
+    )
 
 
 def feature_names(n_molecule_bits: int, k: int = KMER_K) -> list[str]:

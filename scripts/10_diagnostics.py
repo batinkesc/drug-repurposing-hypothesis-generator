@@ -32,6 +32,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from scipy import sparse
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
@@ -173,11 +174,16 @@ def run_m0(config, data, y, splits, m0_runs, verbose=True):
 
         model = fit_gbm(design.X[train_rows], y[train_rows], params, seed=seed)
 
+        # Sparsified once per split, not once per substitution: the dense bit
+        # array costs 3.2 s to turn into CSR and the result is the same every
+        # time. Identical arithmetic, four fewer rebuilds per split.
+        fingerprints_csr = sparse.csr_matrix(design.fingerprints)
+
         def predict_fn(molecule_rows, protein_rows):
             return np.asarray(
                 model.predict(
                     assemble_rows(
-                        design.fingerprints, design.protein, molecule_rows, protein_rows
+                        fingerprints_csr, design.protein, molecule_rows, protein_rows
                     )
                 )
             )

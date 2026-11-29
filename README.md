@@ -57,12 +57,12 @@ a research and teaching triage tool, not clinical decision support.
 | 5 · Bölmeler ve kaçak denetimi (13 rejim × 5 tohum) | ✅ |
 | 6 · Gömme çıkarımı (ChemBERTa-2 + ESM-2 650M) | ✅ |
 | 7 · Taban çizgileri (B1–B3), M0, M1 | ✅ |
-| 8 · Deneyler, teşhisler, geri alma protokolü | 🔶 D3/D5/duman testi ✅, RT ✅, D6′ ⬜ |
+| 8 · Deneyler, teşhisler, geri alma protokolü | 🔶 D3/D5/duman testi ✅, RT ✅, D6′ ✅, güven katmanı ⬜ |
 | 9 · Uygulama ve tez | ⬜ |
 
 **Veri seti:** 283.353 hedef–bileşik çifti, 565 hedef, 190.339 molekül, 5
 protein ailesi, pChEMBL ortanca 6,92.
-**Test:** 185 test geçiyor.
+**Test:** 206 test geçiyor.
 
 ### Modelleme sonuçları / Modelling results
 
@@ -70,7 +70,7 @@ protein ailesi, pChEMBL ortanca 6,92.
 açılmadı (`training.test_set_locked`). Tam tablolar:
 [`09_baselines.md`](reports/tables/09_baselines.md),
 [`10_m0.md`](reports/tables/10_m0.md),
-[`11_m1.md`](reports/tables/11_m1.md), [`12_diagnostics.md`](reports/tables/12_diagnostics.md), [`13_rt_split.md`](reports/tables/13_rt_split.md).
+[`11_m1.md`](reports/tables/11_m1.md), [`12_diagnostics.md`](reports/tables/12_diagnostics.md), [`13_rt_split.md`](reports/tables/13_rt_split.md), [`14_d6_retrieval.md`](reports/tables/14_d6_retrieval.md).
 
 | Rejim | Ne ölçüyor | B1 (sabit) | M0 | M1 | Kazanan |
 | --- | --- | --- | --- | --- | --- |
@@ -126,8 +126,57 @@ Hiçbiri ayarlanmadı. `B1` kolonu her rejimde en iyi taban çizgisi.
   önce sabitlendi. M1'in erken durdurması eğitim satırlarından oyulmuş,
   rejimin kendi gruplamasıyla ayrılmış bir iç kümede yapılıyor.
 
+### D6′ — geri getirme / retrieval (K64)
+
+Ürünün kalite iddiası regresyon hatası değil, **anotasyonlu pozitiflerin geri
+bulunması**. Çıkarılan her (ilaç, hedef) çifti için ilaç, kendi diğer bilinen
+hedefleri dışındaki her hedefe karşı skorlanıyor; tohum başına 705 pozitif,
+ortanca havuz 553 hedef. Eşitlikler **ortalama sırayı** alıyor, yani sabit bir
+skorlayıcı tam olarak rastgele beklentiye düşüyor. Tam tablo:
+[`14_d6_retrieval.md`](reports/tables/14_d6_retrieval.md).
+
+| Model | Recall@%1 | MRR | NDCG@20 | ortanca sıra |
+| --- | --- | --- | --- | --- |
+| rastgele (hesaplanmış) | 0,011 | 0,013 | 0,013 | 277 |
+| B1 (hedef ortalaması) | 0,001 | 0,008 | 0,003 | 214 |
+| **M0** | **0,071 ± 0,007** | **0,052** | **0,064** | **165** |
+| M1 | 0,059 ± 0,010 | 0,044 | 0,054 | 165 |
+
+- **Sıralama ekseni, RMSE ekseninden farklı bir şey söylüyor.** İki model de
+  rastgele beklentiyi 5–6 kat geçiyor (M0 6,5×, M1 5,4×). Yani "M1 yalnız
+  rastgele bölmede kazanıyor" cümlesi regresyon ölçeği hakkındaydı, geri
+  getirme yeteneği hakkında değil. Genelde yine M0 önde, eşleşmiş 5/5 tohumda.
+- **M0'ın geri getirme yeteneği analog bağımlı, M1'in değil.** Yakın analogu
+  olan ilaçlardan (≥0,7 Tanimoto) yalnız ilişkili olanlara (0,4–0,7)
+  geçildiğinde M0'ın NDCG'si **%32 düşüyor**, M1'in **%0,1 değişiyor**.
+  İlişkili kovada M1 eşleşmiş olarak MRR ve NDCG'de **5/5 tohumda** önde;
+  tanıdık kovada 0/5. Donuk dil modeli kolunun tasarım gerekçesinin projede
+  **ilk kez** rastgele olmayan bir eksende destek bulduğu yer. Üç çekinceyle:
+  M1 yükselerek değil M0 düşerek yetişiyor, etki küçük, ve beş tohumun 3.525
+  çekimi 2.001 farklı çifte düşüyor (1,76× tekrar) — "5/5" beş bağımsız
+  örneklem değil.
+- **Asıl sınav yapılamadı.** Kimyasal olarak yeni kovada (<0,4) tohum başına
+  yalnız **11** pozitif var, K51'in önceden sabitlenmiş 50 tabanının altında,
+  o yüzden skor verilmiyor. Ekstrapolasyon iddiasının en çok önemli olduğu yer
+  tam burası. Faz 4 ilaçları bu veride yakın analoglarla çevrili: 705
+  pozitifin 519'u tanıdık, 175'i ilişkili, 11'i yeni.
+- **B1'in başarısızlığı öğretici.** Ortanca sırası 214, rastgelenin
+  277'sinden *iyi* — ama Recall@%1'i rastgelenin 0,05 katı. Listenin ortasında
+  bilgili, **tepesinde rastgeleden kötü**: ilaçtan bağımsız tek bir sıralama
+  her sorguda aynı yüksek afiniteli hedefleri tepeye koyar. Bir hipotez aracı
+  için önemli olan tek yer tepe.
+- **Ürün için dürüst okuma.** Ortanca çıkarılan pozitif 553 hedefin **165.**
+  sırasında — ilk üçte birde, tepede değil. Recall@%1 ≈ 0,071, yani ilk ~6
+  aday gösterildiğinde doğru hedefin yakalanma oranı **yüzde yedi civarı**.
+  Rastgelenin altı katı ve taban sıfırken anlamlı, ama çoğu ilaç için doğru
+  cevap tepede değil — ilan edilen oran bu cümleyle birlikte verilir. **Ve bu
+  bir geri bulma oranı, keşif oranı değil.**
+- **Yalnız zamandan bağımsız kip.** K50 sırayı sabitliyor; K63 RT-uygun çift
+  sayısını 8 bulduğu için D6′-RT'nin pozitifi yok. Tasarım belgesinin kendi
+  tablosunda kalan kip "örneklem büyük, **iddia zayıf**" olarak yazılı.
+
 Ayrıntı ve bu sonuçlara varırken bulunup düzeltilen protokol hataları için
-[`docs/decisions.md`](docs/decisions.md) K59–K63.
+[`docs/decisions.md`](docs/decisions.md) K59–K64.
 
 ### Veri hattından çıkan bulgular / Pipeline findings
 

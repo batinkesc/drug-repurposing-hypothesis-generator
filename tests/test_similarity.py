@@ -143,3 +143,38 @@ def test_cpu_and_gpu_agree(fps):
         fps, fps, same_set=True, device=torch.device("cuda")
     )
     assert np.allclose(cpu, gpu, atol=1e-3)
+
+
+def test_exclude_masks_one_reference_per_query():
+    """D6' needs this: every held-out drug is also in the training set, so
+    without it each drug's nearest training neighbour is itself at 1.0 and the
+    chemical-novelty buckets all collapse into "familiar"."""
+    fp = np.array(
+        [[1, 1, 0, 0], [1, 1, 0, 0], [0, 0, 1, 1], [1, 0, 0, 0]], dtype=np.uint8
+    )
+    # Query rows 0 and 2, which sit at reference positions 0 and 2.
+    best, idx = similarity.max_similarity(fp[[0, 2]], fp, exclude=np.array([0, 2]))
+    assert best[0] == pytest.approx(1.0)      # row 1 is identical to row 0
+    assert idx[0] == 1
+    assert best[1] < 1.0                      # nothing else looks like row 2
+
+
+def test_without_exclude_a_subset_query_finds_itself():
+    """The failure the parameter exists to prevent, pinned so the two
+    behaviours cannot be confused."""
+    fp = np.array([[1, 1, 0, 0], [0, 0, 1, 1], [1, 0, 0, 0]], dtype=np.uint8)
+    best, idx = similarity.max_similarity(fp[[1]], fp)
+    assert best[0] == pytest.approx(1.0)
+    assert idx[0] == 1
+
+
+def test_same_set_and_exclude_are_mutually_exclusive():
+    fp = np.array([[1, 0], [0, 1]], dtype=np.uint8)
+    with pytest.raises(ValueError, match="not both"):
+        similarity.max_similarity(fp, fp, same_set=True, exclude=np.array([0, 1]))
+
+
+def test_exclude_length_is_checked():
+    fp = np.array([[1, 0], [0, 1]], dtype=np.uint8)
+    with pytest.raises(ValueError, match="entries for"):
+        similarity.max_similarity(fp, fp, exclude=np.array([0]))

@@ -1731,6 +1731,147 @@ alan temsilinin kendisi değil.
 `data/interim/rt_domain_diagnosis.json`
 
 
+---
+
+## K64 — D6′ kuruldu: iki model de rastgeleyi 5–6 kat geçiyor, ve M1 ilk kez rastgele olmayan bir eksende öne çıkıyor
+
+**Ne yapıldı:** D6′ geri getirme protokolü kuruldu ve B1, M0, M1 ile beş
+tohumda puanlandı. Çıkarılan her (ilaç, hedef) pozitifi için ilaç, veri
+kümesindeki kendi diğer bilinen hedefleri dışındaki her hedefe karşı
+skorlanıyor; tohum başına **705 pozitif**, ortanca havuz **553 hedef**.
+
+### Protokolün tamamı koşudan önce sabitlendi
+
+Metrik havuzun ne olduğu kadar anlam taşıdığı için havuz tanımı, eşitlik
+kuralı, kova eşikleri ve raporlama tabanı config'e **ilk sayı hesaplanmadan**
+yazıldı ve sonradan değiştirilmedi.
+
+**Eşitlikler ortalama sırayı alıyor.** Bu bir ayrıntı değil: her hedefe aynı
+sayıyı veren bir model her şeyi eşitler ve ortalama sıra tam olarak rastgele
+beklentiye `(N+1)/2`'ye düşer. Eşitlikte en iyi sırayı almak sabit tahmin
+ediciye 1. sırayı ve kusursuz bir Recall@%1 verirdi — K59 bu veride sabit
+tahmin edicinin geçilmesinin zor olduğunu ölçtüğü için kaçınılması gereken
+tam olarak buydu. Test sabit skorlayıcının rastgele beklentiye düşmesini şart
+koşuyor.
+
+**Yenilik kovalarında bir tuzak vardı ve kapatıldı.** D6′'da her ilaç eğitimde
+en az bir hedefini koruyor, yani her ilaç bir eğitim molekülü — "eğitime en
+yüksek Tanimoto" kendisini bulup 1,0 döner ve bütün kovalar "tanıdık"
+okunurdu, stratifikasyon tamamen boşa giderdi. `max_similarity`'ye sorgu
+başına bir referansı maskeleyen `exclude` parametresi eklendi.
+
+**"Zenginleşme" denmiyor (K52).** Veride gerçek inaktif yok: ölçülmemiş bir
+çift negatif değil, bilinmiyor.
+
+### Sonuçlar (tohum ortalaması ± ss, 705 sorgu/tohum)
+
+| Model | Recall@%1 | MRR | NDCG@20 | ortanca sıra |
+| --- | --- | --- | --- | --- |
+| rastgele (hesaplanmış) | 0,011 | 0,013 | 0,013 | 277 |
+| B1 (hedef ortalaması) | 0,001 ± 0,001 | 0,008 | 0,003 | 214 |
+| **M0** | **0,071 ± 0,007** | **0,052** | **0,064** | **165** |
+| M1 | 0,059 ± 0,010 | 0,044 | 0,054 | 165 |
+
+M0 rastgelenin **6,5 katı**, M1 **5,4 katı**. Eşleşmiş M0−M1: Recall@%1'de M0
+**5/5**, NDCG@20'de **5/5**, MRR'de 4/5 tohumda önde. Beş rejimin RMSE
+tablosuyla aynı yön.
+
+**Sıralama ekseni RMSE ekseninden farklı bir şey söylüyor.** K63'te M1 yalnız
+rastgele bölmede kazanıyordu; burada iki model de rastgele beklentiyi ve
+tabanı açık arayla geçiyor. Yani "M1 kaybediyor" cümlesi regresyon ölçeği
+hakkındaydı, geri getirme yeteneği hakkında değil.
+
+### B1'in başarısızlığı öğretici
+
+B1'in ortanca sırası 214, rastgelenin 277'sinden **iyi** — hedef ortalaması
+tamamen bilgisiz değil. Ama Recall@%1'i rastgelenin **0,05 katı** ve MRR'si
+**0,63 katı**: listenin ortasında bilgili, **tepesinde rastgeleden kötü**.
+Sebep mekanik: ilaçtan bağımsız tek bir sıralama her sorguda aynı yüksek
+afiniteli hedefleri tepeye koyar ve çıkarılan pozitif tam olarak onlar değil.
+Bir hipotez aracı için önemli olan tek yer tepe olduğundan bu taban ürün
+açısından sıfır.
+
+### Kimyasal yenilik ekseni — projedeki ilk M1 lehine bulgu
+
+| Model | ölçüt | tanıdık (≥0,7) | ilişkili (0,4–0,7) | değişim |
+| --- | --- | --- | --- | --- |
+| M0 | Recall@%1 | 0,0805 | 0,0469 | **−41,8%** |
+| M0 | NDCG@20 | 0,0711 | 0,0484 | **−31,9%** |
+| M1 | Recall@%1 | 0,0620 | 0,0549 | −11,6% |
+| M1 | MRR | 0,0442 | 0,0441 | **−0,1%** |
+| M1 | NDCG@20 | 0,0545 | 0,0545 | **+0,1%** |
+
+**M0'ın geri getirme yeteneği analog bağımlı, M1'in değil.** Yakın analogu
+olan ilaçlardan yalnız ilişkili olanlara geçildiğinde M0'ın NDCG'si %32
+düşüyor, M1'in MRR ve NDCG'si **neredeyse hiç değişmiyor**. Tohum başına
+eşleşmiş oranlar da bunu veriyor: M0'ın ilişkili/tanıdık NDCG oranları
+0,527–0,919 (hepsi 1'in altında), M1'in 0,694–1,359 (ortalama 1,04).
+
+İlişkili kovada M1 eşleşmiş olarak MRR'de **5/5** ve NDCG@20'de **5/5**
+tohumda önde; tanıdık kovada **0/5**. Üstünlük kovaya özgü.
+
+**Bu K61'in tersi, ve sebebi önemli.** K61'de M1'in görünen R3 üstünlüğü tek
+bir tohumdan geliyordu ve eşleşmiş karşılaştırma onu yok etti. Burada yön
+tohumlar arasında oybirliğinde. Donuk dil modeli kolunun tasarım gerekçesi
+projede **ilk kez** rastgele olmayan bir eksende destek buluyor.
+
+### Üç çekince, bulguyla birlikte yazılmak zorunda
+
+1. **M1 yükselerek değil, M0 düşerek yetişiyor.** M1 ilişkili kovada 0,0545,
+   tanıdık kovadaki 0,0545 ile aynı; düşen M0. Toplamda M0 hâlâ önde
+   (0,071 vs 0,059).
+2. **Etki küçük ve tohumlar bağımsız değil.** İlişkili kovada tohum başına
+   ~175 sorgu var; beş tohumun 3.525 çekimi **2.001 farklı çifte** düşüyor
+   (ortalama 1,76× tekrar; 945 çift tek tohumda, 10 çift beşinde). "5/5
+   tohum" bu yüzden beş bağımsız örneklem değil.
+3. **Asıl sınav yapılamadı.** Kimyasal olarak yeni kovada (<0,4) tohum başına
+   yalnız **11** pozitif var — K51'in 50 tabanının altında, o yüzden skor
+   verilmiyor, yalnız sayı bildiriliyor. Ekstrapolasyon iddiasının en çok
+   önemli olduğu yer tam burası ve veri onu ölçmeye yetmiyor. Faz 4 ilaçları
+   bu veri kümesinde yakın analoglarla çevrili: 705 pozitifin 519'u tanıdık,
+   175'i ilişkili, 11'i yeni.
+
+### Ürün için dürüst okuma
+
+Ortanca çıkarılan pozitif **165. sırada**, ortanca havuz 553 hedef — listenin
+ilk üçte birinde, **tepesinde değil**. Recall@%1 ≈ 0,071 demek, ilk ~6 aday
+gösterildiğinde doğru hedefin yakalanma oranı **yüzde yedi civarı**.
+Rastgelenin altı katı ve taban sıfırken anlamlı bir sayı, ama çoğu ilaç için
+doğru cevap tepede değil. İlan edilen oran bu cümleyle birlikte verilmek
+zorunda. **Ve bu bir geri bulma oranı, keşif oranı değil.**
+
+### Yalnız zamandan bağımsız kip
+
+K50 sırayı sabitliyor: önce RT uygunluğu, sonra pozitif seçimi. K63 RT-uygun
+çift sayısını 8 bulduğu için D6′-RT'nin pozitifi yok. Tasarım belgesinin
+kendi tablosunda kalan kip **"örneklem büyük, iddia zayıf"** olarak yazılı ve
+öyle raporlandı. Etiket endikasyonu alt kümesi de raporlanmadı: hastalık
+anotasyonu (Open Targets, K32) henüz projede yok — atlanmadı, yok diye
+yazıldı.
+
+### Koşu sırasında bulunan performans hatası
+
+`assemble_rows` her çağrıda 190.339 × 2048'lik yoğun parmak izi dizisini
+baştan seyrekleştiriyordu: **çağrı başına 3,16 s**. Diğer script'ler onu
+bölme başına bir kez çağırdığı için bu görünmezdi; D6′ sorgu başına
+çağırıyor, yani 705 × 5 × 3,16 s = **185 dakika** — koşunun geri kalanının
+tamamından fazlası. Seyrekleştirme döngü dışına taşındı (`assemble_rows`
+artık hazır CSR'ı da kabul ediyor): çağrı başına **2,3 ms**, koşu ~4 saatten
+**18,9 dakikaya** indi. Aritmetik birebir aynı. Aynı desen
+`10_diagnostics.py`'de de kapatıldı (orada ikame başına çağrılıyordu, ~2 dk).
+
+İkinci ders: koşu `| tail -14` ile bağlandığı için tohum başına ilerleme
+satırları bir saat boyunca görünmedi — tail boru kapanana kadar hiçbir şey
+yazmıyor. Uzun koşular artık log dosyasına yazıyor. Script ayrıca sonuna
+kadar diske hiçbir şey yazmıyor; checkpoint'siz uzun koşu açık soru olarak
+not edildi.
+
+**Nerede / Where:** `src/dti/retrieval.py`, `tests/test_retrieval.py`
+(17 test), `src/dti/similarity.py` (`exclude`), `scripts/12_d6_retrieval.py`,
+`reports/tables/14_d6_retrieval.md`, `data/splits/D6_seed0..4.parquet`,
+`data/interim/d6_runs.parquet`
+
+
 ## Açık sorular / Open questions
 
 - **Tez formatı.** Bölümün zorunlu şablonu henüz verilmedi. Geldiğinde K5
@@ -1753,6 +1894,14 @@ alan temsilinin kendisi değil.
   kipte koşabilir, ki tasarım belgesinin kendi tablosunda bu "örneklem büyük,
   iddia zayıf" olarak yazılı. Güçlü kipin geri gelmesi K63'teki (b) yoluna
   bağlı. Bu, D6′ kurulmadan önce bilinmesi gereken bir sonuç.
+- **D6′'nın yeni kovası boş (K64).** Kimyasal olarak yeni ilaçlarda geri
+  getirme ölçülemedi (tohum başına 11 pozitif, K51 tabanının altında).
+  Ekstrapolasyon iddiası bu veriyle sınanamaz; faz 4 evrenini genişletmek ya
+  da iddiayı kovayla sınırlamak gerekiyor.
+- **M1'in ilişkili kovadaki üstünlüğü doğrulanmayı bekliyor (K64).** Yön
+  tohumlar arasında oybirliğinde ama etki küçük ve tohumlar bağımsız değil.
+- **Uzun koşular checkpoint'siz.** `12_d6_retrieval.py` ve benzerleri sonuna
+  kadar diske yazmıyor; yarıda kesilen koşu tamamen kayıp.
 - **RT'nin test penceresi (K63).** Kilitli testten bir zamansal sayı
   üretilemiyor; bağlanma alanı tablosu ChEMBL 37'de en yeni kayıtlar için
   üretilmemiş. Üç yol K63'te; **(b) UniProt/InterPro alan sınırları** öneri.

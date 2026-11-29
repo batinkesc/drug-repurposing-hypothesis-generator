@@ -286,6 +286,47 @@ splits:
     n_seed_copies: 5
     deterministic_split: true
 
+  # D6' -- retrieval of annotated positives. EVERY VALUE HERE IS FIXED BEFORE
+  # THE RUN, because the metric means whatever the pool means and the design
+  # document says the definition appears verbatim in the thesis.
+  d6_retrieval:
+    # Positives are ChEMBL phase-4 compounds' known target relationships in
+    # this dataset: 2,769 pairs over 552 drugs and 398 targets.
+    positive_source: "max_phase == 4"
+    hold_out_fraction: 0.25
+    # Each drug keeps at least this many targets in training. A drug whose
+    # every target were held out would make the query a cold-start test rather
+    # than a retrieval test.
+    min_remaining_per_drug: 1
+    # THE POOL DEFINITION, written out because it is the metric's meaning:
+    # for a held-out positive (drug, target), the drug is scored against every
+    # target in the dataset EXCEPT its own other known targets. The standard
+    # filtered protocol -- leaving a drug's remaining training targets in the
+    # pool would let them outrank the held-out one, which is not a model error
+    # and would deflate the score for a reason unrelated to retrieval.
+    pool: "all_dataset_targets_except_the_drugs_other_known_targets"
+    # Ties take the mean rank, so a constant scorer lands on (N+1)/2 -- the
+    # random expectation -- rather than on rank 1. K59 measured that the
+    # constant predictor is hard to beat here, so this is not a detail.
+    tie_rule: "mean_rank"
+    # Chemical novelty of the drug against the training compounds. 0.4 is the
+    # same cutoff the R2/R4b splits already use, so these are not new
+    # thresholds invented for this table.
+    novelty_bucket_edges: [0.4, 0.7]
+    # K51: below this many positives a bucket gets NO score, only its count.
+    # Fixed without looking at the data.
+    min_positives_per_bucket: 50
+    # K50 fixes the order: RT eligibility first, then positive selection. The
+    # RT-eligible pair count is 8 (K63), so the D6'-RT mode has no positives
+    # and only the time-independent mode can run -- "large sample, weak
+    # claim" in the design document's own table. Recorded here so the mode is
+    # not silently dropped.
+    modes: ["time_independent"]
+    rt_mode_blocked_by: "K63 -- RT test window is empty"
+    # Needs indication/disease annotations the project does not have yet (the
+    # Open Targets layer, K32). Reported as unavailable rather than skipped.
+    report_off_label_subset: false
+
 leakage_audit:
   # Reported for every regime. No score is interpretable without these.
   report_identical_molecules: true
@@ -418,6 +459,10 @@ models:
         # stop the model on the same period it trains on -- the exact error
         # K61 found in R4.
         RT: "temporal"
+        # D6' holds out individual (drug, target) pairs while both the drug and
+        # the target stay in training through their other pairs, so it is
+        # R1-like and a random inner split is the faithful mirror.
+        D6: "random"
 
   m2_partial_finetune:
     unfreeze_chem_last_n_layers: 2

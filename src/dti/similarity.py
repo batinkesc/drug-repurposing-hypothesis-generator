@@ -130,6 +130,7 @@ def max_similarity(
     *,
     device: torch.device | None = None,
     same_set: bool = False,
+    exclude: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Highest similarity from each query fingerprint to the reference set.
 
@@ -140,10 +141,26 @@ def max_similarity(
     `same_set=True` excludes the diagonal, for the case where query and
     reference are the same set and a molecule's similarity to itself (1.0)
     would otherwise win.
+
+    `exclude` is the general form: one reference index per query to ignore, for
+    when the query set is a *subset* of the reference set and the diagonal does
+    not line up. D6' needs exactly this -- every held-out drug is also in the
+    training set, so without it every drug's nearest training neighbour is
+    itself at 1.0 and the chemical-novelty buckets all collapse into
+    "familiar".
     """
     device = device or pick_device()
     query = _as_set(query_fp, device)
     ref = _as_set(ref_fp, device)
+
+    if same_set:
+        if exclude is not None:
+            raise ValueError("pass same_set or exclude, not both")
+        exclude = np.arange(query.n, dtype=np.int64)
+    if exclude is not None and len(exclude) != query.n:
+        raise ValueError(
+            f"exclude has {len(exclude)} entries for {query.n} queries"
+        )
 
     best = np.zeros(query.n, dtype=np.float32)
     best_idx = np.full(query.n, -1, dtype=np.int64)
@@ -155,10 +172,12 @@ def max_similarity(
         for r0 in range(0, ref.n, REF_CHUNK):
             r1 = min(r0 + REF_CHUNK, ref.n)
             sim = _similarity_block(query, ref, q0, q1, r0, r1)
-            if same_set:
-                rows = torch.arange(q0, q1, device=device)[:, None]
+            if exclude is not None:
+                masked = torch.as_tensor(
+                    exclude[q0:q1], device=device, dtype=torch.int64
+                )[:, None]
                 cols = torch.arange(r0, r1, device=device)[None, :]
-                sim = torch.where(rows == cols, torch.full_like(sim, -1.0), sim)
+                sim = torch.where(cols == masked, torch.full_like(sim, -1.0), sim)
             chunk_best, chunk_arg = sim.max(dim=1)
             improved = chunk_best > tile_best
             tile_best = torch.where(improved, chunk_best, tile_best)
