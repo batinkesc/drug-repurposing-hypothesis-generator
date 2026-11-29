@@ -57,12 +57,12 @@ a research and teaching triage tool, not clinical decision support.
 | 5 · Bölmeler ve kaçak denetimi (13 rejim × 5 tohum) | ✅ |
 | 6 · Gömme çıkarımı (ChemBERTa-2 + ESM-2 650M) | ✅ |
 | 7 · Taban çizgileri (B1–B3), M0, M1 | ✅ |
-| 8 · Deneyler, teşhisler, geri alma protokolü | ⬜ |
+| 8 · Deneyler, teşhisler, geri alma protokolü | 🔶 D3/D5/duman testi ✅, RT ✅, D6′ ⬜ |
 | 9 · Uygulama ve tez | ⬜ |
 
 **Veri seti:** 283.353 hedef–bileşik çifti, 565 hedef, 190.339 molekül, 5
 protein ailesi, pChEMBL ortanca 6,92.
-**Test:** 146 test geçiyor.
+**Test:** 181 test geçiyor.
 
 ### Modelleme sonuçları / Modelling results
 
@@ -70,19 +70,40 @@ protein ailesi, pChEMBL ortanca 6,92.
 açılmadı (`training.test_set_locked`). Tam tablolar:
 [`09_baselines.md`](reports/tables/09_baselines.md),
 [`10_m0.md`](reports/tables/10_m0.md),
-[`11_m1.md`](reports/tables/11_m1.md).
+[`11_m1.md`](reports/tables/11_m1.md), [`12_diagnostics.md`](reports/tables/12_diagnostics.md), [`13_rt_split.md`](reports/tables/13_rt_split.md).
 
-| Rejim | B1 (sabit) | M0 (ECFP4+k-mer, LightGBM) | M1 (donuk LM + sığ başlık) |
-| --- | --- | --- | --- |
-| R1 · hedef görülmüş | 1,166 | 0,849 | **0,833** |
-| R2 · bileşik görülmemiş | 1,218 | **1,031** | 1,079 |
-| R3 · **hedef görülmemiş** | **1,309** | 1,331 | 1,461 |
-| R4 · doğrulama aile içi | 1,144–1,181 | **0,793–0,845** | 0,804–0,875 |
+| Rejim | Ne ölçüyor | B1 (sabit) | M0 | M1 | Kazanan |
+| --- | --- | --- | --- | --- | --- |
+| R1 | hiçbir şey (rastgele) | 1,166 | 0,849 | **0,833** | **M1**, 5/5 |
+| R2 | görülmemiş bileşik | 1,218 | **1,031** | 1,079 | M0, 5/5 |
+| R3 | **görülmemiş hedef** | **1,309** | 1,331 | 1,461 | kimse |
+| R4 | (doğrulaması aile içi) | 1,144–1,181 | **0,793–0,845** | 0,804–0,875 | M0 |
+| **RT** | **zamansal, dağıtıma en yakın** | 1,242 | **1,101** | 1,179 | M0, 5/5 |
 
+M0 = ECFP4 + amino asit kompozisyonu + 3-mer frekansları → LightGBM.
+M1 = donuk ChemBERTa-2 + donuk ESM-2 650M → sığ füzyon başlığı.
+Hiçbiri ayarlanmadı. `B1` kolonu her rejimde en iyi taban çizgisi.
+
+- **Donuk dil modeli hattının üstünlüğü yalnız rastgele bölmede var — yani
+  hiçbir şey ölçmeyen tek bölmede.** M1 R1'i beş tohumun beşinde kazanıyor;
+  görülmemiş bileşikte, görülmemiş hedefte ve zamansal bölmede M0 önde. Bu,
+  projenin başlangıç motivasyonunun kendi verisinde doğrulanması — rastgele
+  bölme yalnız performansı değil, **hangi modelin daha iyi olduğunu** da
+  yanlış gösteriyor.
 - **Görülmemiş bir hedefte hiçbir model, ortalamayı söylemekten iyi değil.**
   R3, doğrulama kümesinde eğitimde görülmemiş hedef bulunan tek rejim ve orada
   en iyi ham RMSE sabit tahmin eden B1'e ait. M1 ile M0 arasındaki fark da
   M1'in aleyhine (eşleşmiş, beş tohumun dördünde).
+- **M1, görülmemiş bir hedefte yalnız *aileyi* okuyor.** Proteini aynı aileden
+  başkasıyla değiştirmek RMSE'yi +0,031 bozuyor, rastgele bir aileyle
+  değiştirmek +0,125. Görülen hedefte iki ikame de +0,53/+0,58, yani orada
+  model hedefe özgü bilgi kullanıyor. ESM-2 gömmesi görülmemiş hedefe aile
+  kimliğini taşıyor, hedef kimliğini taşımıyor — bir geri getirme aracı için
+  bu "doğru aileyi öneriyor" demek, "doğru hedefi" demek değil.
+- **Seviye çöküşü dağılım kaymasının genel belirtisi değil.** Görülmemiş
+  hedefte kâhin kaymaları M0 +0,33 ve M1 +0,48; zamansal bölmede −0,04 ve
+  −0,05, yani iki model de zamanda iyi kalibre. Başarısızlık özellikle
+  görülmemiş **proteine** ait.
 - **Protein kolu görülen hedefi ezberliyor, görülmemişte çöküyor.** Yalnız
   protein tabanı B3, R1'de B1'e eşit (1,169 vs 1,166) ama R3'te 1,583 — sabit
   tahminin altında, Pearson 0,026. Kâhin kalibrasyonunun eğimi **0,050**: en
@@ -105,7 +126,7 @@ açılmadı (`training.test_set_locked`). Tam tablolar:
   rejimin kendi gruplamasıyla ayrılmış bir iç kümede yapılıyor.
 
 Ayrıntı ve bu sonuçlara varırken bulunup düzeltilen protokol hataları için
-[`docs/decisions.md`](docs/decisions.md) K59–K61.
+[`docs/decisions.md`](docs/decisions.md) K59–K63.
 
 ### Veri hattından çıkan bulgular / Pipeline findings
 
@@ -158,6 +179,8 @@ python scripts/06_extract_embeddings.py
 python scripts/07_baselines.py
 python scripts/08_m0.py
 python scripts/09_m1.py
+python scripts/10_diagnostics.py
+python scripts/11_rt_split.py
 ```
 
 ---

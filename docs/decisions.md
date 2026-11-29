@@ -1550,6 +1550,149 @@ eşiğe yaklaşıyor.
 `data/interim/diagnostic_runs.parquet`
 
 
+---
+
+## K63 — RT kuruldu: test penceresi boş çıktı, doğrulaması sağlam, ve M1 yalnız rastgele bölmede kazanıyor
+
+**Ne yapıldı:** RT (zamansal bölme) tekilleştirme **öncesi** aktivite
+kayıtlarından kuruldu, K42'nin çift düzeyi sızıntı kontrolüyle; B1–B3, M0 ve
+M1 ile puanlandı.
+
+**Neden tekilleştirme öncesi.** Standardizasyon bir çiftin tekrarlı
+ölçümlerinin medyanını alıyor, yani `dataset.parquet`'in bir satırının tarihi
+yok. Tarih, ham aktivite kaydının bağlı olduğu dokümanda. RT bu yüzden
+`activities.parquet` + ChEMBL `docs` tablosundan kurulup tekilleştirilmiş
+satırlara geri eşleniyor.
+
+**Kesim yılı 2021, bu veri kümesinde hiçbir sayı hesaplanmadan önce
+sabitlendi** ve sonradan değiştirilmedi. Gerekçe alt kümemizin değil sürümün
+bir özelliğinden alındı: ChEMBL 37'nin `docs.year` alanı 1974–2025, yani 2021
+kesimi dört yıllık bir test penceresi bırakıyor; tek yıllık bir pencere sonucu
+o yılın yayın karmasına bağlardı.
+
+### Sızıntı kontrolü ve sayıları
+
+Kural "kesimden sonraki kayıtlarla test et" değil, **"ilk kamuya açık
+raporlaması kesimden sonra olan çiftlerle test et"**. 2019'da raporlanıp
+2023'te yeniden ölçülen bir çift modelin bulacağı yeni bir etkileşim değil,
+zaten gördüğü bir değerin yeni tarihli hâli.
+
+| | Çift |
+| --- | --- |
+| Toplam | 283.353 |
+| Test (ilk raporlama > 2021) | **8** |
+| Sızıntı kontrolünün testten çıkardığı | **12.878** |
+| Kullanılabilir yılı olmayan (eğitime) | 4.765 |
+
+12.878 çift, kesimden sonra ölçümü olan ama ilk raporlaması önce olan
+çiftler. Bu sayı fold sayılarından türetilemediği için ayrıca hesaplanıyor:
+kontrolün kapattığı açığın büyüklüğü bu.
+
+### Test penceresi boş — ve sebebi kesim değil
+
+Test kümesinde **8 çift** var. Önceden yazılan kural bu durumda ne yapılacağını
+söylüyordu: *bulgu "RT güçsüz" olur ve öyle raporlanır; sayı iyi görünene
+kadar kesimi oynatmak E3/K31'in tam olarak yasakladığı manevra.* Kesim
+değiştirilmedi.
+
+Veri kümesinin çiftleri 2021'de bitiyor (2021: 2.804 çift, 2022: 1, 2023: 7).
+Sebep **bağlanma alanı gereksinimi**: ChEMBL 37'nin
+`predicted_binding_domains` tablosu en yeni kayıtlar için yeniden üretilmiyor.
+En yüksek `activity_id`'si 22.994.980, oysa `activities` 29.331.268'e kadar
+gidiyor; sınırın ötesindeki 5.590.583 kaydın **%67,6**'sı 2021 ya da sonrası
+ve hiçbirinin alan eşlemesi yok.
+
+**En az 209.020 kayıt** (2022: 82.486 · 2023: 60.766 · 2024: 46.537 ·
+2025: 19.231) bu projenin diğer **bütün** süzgeçlerini geçiyor — insan tek
+protein, pChEMBL var, güven skoru ≥ 9 — ve yalnızca alan gereksinimi yüzünden
+düşüyor. "En az", çünkü sınırın altındaki kayıtların da bir kısmı alansız.
+
+Yani K15'te ölçümle kapatılan bağlanma alanı temsili, yan etki olarak veri
+kümesini **zamanda kesiyor**. Bu, o kararı yanlış yapmıyor; kararın
+ölçülmemiş bir maliyeti olduğunu gösteriyor.
+
+### Doğrulama katmanı sağlam, ve RT ölçülebilir
+
+Eğitim 1976–2016, doğrulama 2017–2021, **51.813 satır** — gerçek bir beş
+yıllık zamansal tutma kümesi, aynı çift düzeyi sızıntı kontrolüyle: foldlar
+çiftin *ilk* raporlama yılına göre atandığı için 2010'da raporlanıp 2019'da
+yeniden ölçülen bir çift eğitimde kalıyor, doğrulamaya sızamıyor. Eksik olan
+RT'nin **kilit açıldığı gün** verebileceği son sayı, RT'nin kendisi değil.
+
+### RT'nin iç bölmesi: üçüncü bir zamansal kesim
+
+RT'nin doğrulaması eğitim döneminin en yeni yılları, yani iç erken-durdurma
+kümesinin de **fit döneminin en yeni yılları** olması gerekiyor: fit < stop <
+val < test. "Rastgele" bırakmak K61'de R4'te bulunan hatanın aynısı olurdu —
+modeli eğittiği dönemde seçip gelecek bir dönemde puanlamak. `inner_split`'e
+`mode="trailing"` eklendi (tohumdan bağımsız, çünkü en yeni yılları almakta
+rastgelelik yok). Raporun öz-denetimi doğruluyor: `iç−doğ` = **−0,023**.
+
+### Sonuçlar (doğrulama, 51.813 satır)
+
+| Model | RMSE | Pearson | kalibre RMSE | kayma | eğim |
+| --- | --- | --- | --- | --- | --- |
+| B1 (sabit/hedef ortalaması) | 1,258 | 0,231 | — | — | — |
+| B2 (yalnız ligand) | 1,242 | 0,251 | — | — | — |
+| B3 (yalnız protein) | 1,242 | 0,239 | — | — | — |
+| **M0** | **1,101** | **0,487** | 1,099 | −0,039 | 0,922 |
+| M1 | 1,179 | 0,405 | 1,150 | −0,053 | 0,672 |
+
+Eşleşmiş M1−M0: **+0,078, M1 beş tohumun sıfırında kazanıyor.**
+
+**Zamansal kayma, görülmemiş hedefin yaptığı şeyi yapmıyor.** R3'te kâhin
+kaymaları M0 +0,33 ve M1 +0,48 idi; RT'de **−0,04 ve −0,05**, eğimler 0,92 ve
+0,67. İki model de zamanda iyi kalibre. Yani K60–K62'de görülen seviye
+çöküşü genel bir dağılım kayması belirtisi değil, **özellikle görülmemiş
+proteine** ait bir başarısızlık.
+
+**Zorluk sırası:** RT'nin tabanı (B1 1,258) R1 (1,166) ile R3 (1,309)
+arasında. Zamansal genelleme rastgeleden zor, görülmemiş hedeften kolay.
+
+### Beş rejimin birleşik cevabı
+
+| Rejim | Ne ölçüyor | Kazanan | Tohum |
+| --- | --- | --- | --- |
+| R1 | hiçbir şey (rastgele) | **M1** | 5/5 |
+| R2 | görülmemiş bileşik | M0 | 5/5 |
+| R3 | görülmemiş hedef | M0 | 4/5 |
+| R4 | (doğrulaması aile içi) | M0 | 4–5/5 |
+| **RT** | **zamansal, dağıtıma en yakın** | **M0** | **5/5** |
+
+**Donuk dil modeli hattının M0'a üstünlüğü yalnız rastgele bölmede var — yani
+hiçbir şey ölçmeyen tek bölmede.** Dağılımın kaydığı her yerde ECFP4 +
+k-mer + gradyan artırma önde. Bu, projenin başlangıç motivasyonunun kendi
+verisinde doğrulanması: rastgele bölme performansı olduğundan iyi gösteriyor,
+ve bu sefer gösterdiği şey *hangi modelin daha iyi olduğu* konusunda da
+yanıltıyor.
+
+### Ürün için ne demek
+
+Tasarım belgesi RT'yi birincil bölme yapıyor ve ürünün ilan edilen isabet
+oranının buradan çıkacağını yazıyor. Doğrulama üzerinden bir RT sayısı
+verilebilir (M0 1,101, Pearson 0,487 — projenin en iyi zamansal sayısı), ama
+**kilitli test kümesinden çıkacak sayı mevcut temsille üretilemez.** İlan
+edilen oran doğrulama üzerinden kurulursa, o sayının bir kez açılan test
+kümesinden değil model seçimine açık bir katmandan geldiği yazılmak zorunda.
+
+Üç yol, seçim kullanıcıya ait:
+
+| Yol | Ne demek | Maliyet |
+| --- | --- | --- |
+| (a) RT'yi doğrulamada bırak | Zamansal sayı var ama kilitli testten gelmiyor; bu sayının yanında yazılır | Sıfır |
+| **(b) Alan sınırlarını UniProt/InterPro'dan al** | Bağlanma alanı temsili korunur, yeni kayıtlar geri gelir | 2. aşamadan yeniden koşmak; `human_targets.fasta` zaten diskte |
+| (c) Tam diziye dön | K15'i geri almak | Temsil kararını tersine çevirmek |
+
+**(b) en çekicisi:** kaybedilen şey ChEMBL'in alan *tablosunun* güncelliği,
+alan temsilinin kendisi değil.
+
+**Nerede / Where:** `src/dti/temporal.py`, `tests/test_temporal.py` (13 test),
+`src/dti/fusion.py` (`mode="trailing"`), `scripts/11_rt_split.py`,
+`reports/tables/13_rt_split.md`, `data/splits/RT_seed0..4.parquet`,
+`data/interim/rt_summary.parquet`, `data/interim/rt_row_years.npy`,
+`data/interim/rt_domain_diagnosis.json`
+
+
 ## Açık sorular / Open questions
 
 - **Tez formatı.** Bölümün zorunlu şablonu henüz verilmedi. Geldiğinde K5
@@ -1566,6 +1709,10 @@ eşiğe yaklaşıyor.
   eşleme fiilen çakışıyor: PPDMs aktivite düzeyinde ek bilgi vermiyor ve
   R3/R4'ün `tid` üzerinden gruplaması temsil birimiyle tutarlı. Bölme kodunda
   ayrı bir doğrulama gerekmiyor.
+- **RT'nin test penceresi (K63).** Kilitli testten bir zamansal sayı
+  üretilemiyor; bağlanma alanı tablosu ChEMBL 37'de en yeni kayıtlar için
+  üretilmemiş. Üç yol K63'te; **(b) UniProt/InterPro alan sınırları** öneri.
+  **Karar kullanıcıya ait.**
 - **12 Aralık kapısı cevaplandı (K61): hayır.** M1, R3'te M0'ı ve B1'i
   hiçbir ölçütte geçmiyor. Ürünün vaadinin *kanıt paneli + geri getirme
   aracı* olarak yeniden yazılması v2 tasarımının yedek planı; **karar
