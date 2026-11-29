@@ -326,13 +326,54 @@ models:
     # throughput knobs only -- they cannot change a number.
     batch_size_embedding: 4        # protein tower
     batch_size_embedding_chem: 256 # molecule tower
+    # FIXED IN ADVANCE, like M0's parameters and for the same reason: tuning
+    # any of these would have to read a validation set, and the validation set
+    # is what M1 is scored on. M1 is therefore untuned exactly as M0 and B1-B3
+    # are, and that is reported with its results.
     head:
       combine: "concat"            # ablation: concat | hadamard | both
       hidden_sizes: [512, 256]
       dropout: 0.2
       lr: 1.0e-3
+      weight_decay: 0.0            # dropout is the only regulariser
       epochs: 100
       early_stopping_patience: 10
+      batch_size_train: 1024
+      # Early stopping needs a held-out set, and it must NOT be the regime's
+      # validation set -- that would score the model on the data that chose it
+      # and hand M1 an advantage B1-B3 and M0 never had. So a tenth of the
+      # TRAINING rows are held back, by whole group: compound clusters in R2,
+      # target clusters in R3/R4, random rows in R1. The grouping is the point.
+      # A random inner split in R3 would share targets with training, so it
+      # would keep improving while the model learnt to memorise targets -- it
+      # would select the most memorising model available, in the one regime
+      # where memorising is the failure being measured.
+      inner_val_fraction: 0.1
+      inner_grouping:
+        R1: "random"               # the outer split is random too
+        R2: "compound"
+        R3: "target"
+        # R4 was "target" on the first run and that was WRONG, not merely
+        # approximate. The rule is that the inner split mirrors how the fold
+        # being scored was built, and R4's validation fold is
+        # `rng.permutation(remaining)` over the training families
+        # (`split_r4a` in src/dti/splits.py) -- random rows, exactly like R1.
+        # Holding out target clusters instead selected the stopping epoch on
+        # unseen targets while the score was on seen ones, so M1 stopped at
+        # epoch 5-11 of 100 and was measured on a task it had not been
+        # selected for.
+        #
+        # Found by the report's own `iç−doğ` self-check, which was +0.20 to
+        # +0.37 for R4 and about zero everywhere else (K61). Changed after
+        # seeing results, which is worth stating plainly: the direction of the
+        # fix is fixed by the split-construction code, not by which setting
+        # scores better, and both runs are kept --
+        # `m1_runs_superseded_r4_target_inner.parquet` holds the first one.
+        #
+        # When R4's TEST fold is opened it is out-of-family, so its stopping
+        # set should be grouped. That is a separate decision, to be written
+        # down before the test set is opened and not inferred from here.
+        R4: "random"
 
   m2_partial_finetune:
     unfreeze_chem_last_n_layers: 2

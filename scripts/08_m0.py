@@ -30,7 +30,6 @@ Usage::
 from __future__ import annotations
 
 import argparse
-import re
 import sys
 import time
 from pathlib import Path
@@ -45,27 +44,11 @@ from dti.config import REPO_ROOT, load_config  # noqa: E402
 from dti.metrics import aggregate_seeds, evaluate  # noqa: E402
 from dti.runs import (  # noqa: E402
     calibration_section,
+    discover_splits,
+    paired_rmse_cell,
     regimes_with_unseen_targets,
     merge_runs,
 )
-
-SPLIT_PATTERN = re.compile(r"^(?P<regime>.+)_seed(?P<seed>\d+)\.parquet$")
-
-
-def discover_splits(splits_dir: Path, regimes, seeds) -> list[tuple[str, int, Path]]:
-    found = []
-    for path in sorted(splits_dir.glob("*.parquet")):
-        match = SPLIT_PATTERN.match(path.name)
-        if not match:
-            continue
-        regime, seed = match["regime"], int(match["seed"])
-        if regimes and regime not in regimes:
-            continue
-        if seeds and seed not in seeds:
-            continue
-        found.append((regime, seed, path))
-    return found
-
 
 def build_design_matrix(config, data: pd.DataFrame):
     """One sparse row per measurement, built once for the whole dataset.
@@ -99,32 +82,6 @@ def build_design_matrix(config, data: pd.DataFrame):
 
     X = assemble_rows(fingerprints, protein, compound_index, target_index)
     return X, protein.shape[1], fingerprints.shape[1]
-
-
-def paired_cell(m0: pd.DataFrame, baselines: pd.DataFrame) -> str:
-    """M0 minus B1 on the same seed, averaged, plus the seeds M0 wins.
-
-    Comparing two means over seeds carries the between-split difficulty
-    variation with it: in R3 the seeds spread by +-0.06 RMSE because which
-    target clusters got held out changes how hard the fold is. That spread
-    swamps a 0.02 margin. Subtracting within a seed removes it, and the win
-    count says whether what is left is consistent or a coin flip.
-
-    B1 is the comparator rather than the best of B1-B3, because picking the
-    winning baseline after seeing the numbers makes the floor a little lower
-    than any single baseline really is.
-    """
-    b1 = baselines[baselines["baseline"] == "B1_target_mean"]
-    paired = m0.merge(b1, on="seed", suffixes=("_m0", "_b1"))
-    if paired.empty:
-        return "| — |"
-    difference = paired["rmse_m0"] - paired["rmse_b1"]
-    wins = int((difference < 0).sum())
-    marker = "**" if difference.mean() < 0 else ""
-    return (
-        f"| {marker}{difference.mean():+.3f}{marker} "
-        f"({wins}/{len(difference)}) |"
-    )
 
 
 def write_report(runs: pd.DataFrame, baselines: pd.DataFrame | None, config) -> Path:
@@ -214,7 +171,7 @@ def write_report(runs: pd.DataFrame, baselines: pd.DataFrame | None, config) -> 
                 delta = agg["rmse_mean"] - floor
                 marker = "**" if delta < 0 else ""
                 row += f"| {floor:.3f} | {marker}{delta:+.3f}{marker} "
-                row += paired_cell(subset, best)
+                row += f"| {paired_rmse_cell(subset, best)} |"
         lines.append(row + "|" if baselines is None else row)
 
     lines += calibration_section(

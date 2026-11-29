@@ -28,7 +28,6 @@ Usage::
 from __future__ import annotations
 
 import argparse
-import re
 import sys
 import time
 from pathlib import Path
@@ -40,62 +39,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from dti.baselines import fit_all, predict_target_mean  # noqa: E402
 from dti.config import REPO_ROOT, load_config  # noqa: E402
+from dti.embeddings import load_tables  # noqa: E402
 from dti.metrics import aggregate_seeds, evaluate  # noqa: E402
 from dti.runs import (  # noqa: E402
     calibration_section,
+    discover_splits,
     regimes_with_unseen_targets,
     merge_runs,
 )
-
-SPLIT_PATTERN = re.compile(r"^(?P<regime>.+)_seed(?P<seed>\d+)\.parquet$")
-
-
-def load_features(config, data: pd.DataFrame):
-    """Map dataset rows to embedding rows, through the embedding indexes.
-
-    The index files are authoritative rather than assumed: if the embedding
-    order and the dataset order ever diverged, every prediction would silently
-    use a different molecule's vector and nothing would crash. So the mapping
-    is built from the index files and checked for full coverage.
-    """
-    emb = config.path("embeddings")
-    pooling = config["models"]["m1_frozen_lm"]["pooling"]
-
-    molecule_index = pd.read_parquet(emb / "molecule_index.parquet")
-    protein_index = pd.read_parquet(emb / "protein_index.parquet")
-    molecule_features = np.load(emb / f"molecule_{pooling}.npy")
-    protein_features = np.load(emb / f"protein_{pooling}.npy")
-
-    molecule_pos = {s: i for i, s in enumerate(molecule_index["canonical_smiles"])}
-    protein_pos = {int(t): i for i, t in enumerate(protein_index["tid"])}
-
-    missing_molecules = set(data["canonical_smiles"]) - set(molecule_pos)
-    missing_targets = set(int(t) for t in data["tid"]) - set(protein_pos)
-    if missing_molecules or missing_targets:
-        raise SystemExit(
-            f"{len(missing_molecules)} molecules and {len(missing_targets)} "
-            f"targets have no embedding. Re-run scripts/06_extract_embeddings.py."
-        )
-
-    compound_index = data["canonical_smiles"].map(molecule_pos).to_numpy(np.int64)
-    target_index = data["tid"].map(protein_pos).to_numpy(np.int64)
-    return molecule_features, protein_features, compound_index, target_index, pooling
-
-
-def discover_splits(splits_dir: Path, regimes, seeds) -> list[tuple[str, int, Path]]:
-    found = []
-    for path in sorted(splits_dir.glob("*.parquet")):
-        match = SPLIT_PATTERN.match(path.name)
-        if not match:
-            continue
-        regime, seed = match["regime"], int(match["seed"])
-        if regimes and regime not in regimes:
-            continue
-        if seeds and seed not in seeds:
-            continue
-        found.append((regime, seed, path))
-    return found
-
 
 def write_report(runs: pd.DataFrame, config, evaluated_on: str, pooling: str) -> Path:
     lines = [
@@ -308,7 +259,7 @@ def main() -> int:
         compound_index,
         target_index,
         pooling,
-    ) = load_features(config, data)
+    ) = load_tables(config, data)
     print(
         f"  molecules {molecule_features.shape}  proteins {protein_features.shape}  "
         f"pooling={pooling}"

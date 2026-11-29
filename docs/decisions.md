@@ -1269,6 +1269,173 @@ sonra D6'/Recall@1%) M0'ın 0,183'ünün üstüne çıkıyor mu.
 `reports/tables/10_m0.md`, `data/interim/m0_runs.parquet`
 
 
+---
+
+## K61 — M1 kuruldu: 12 Aralık kapısının cevabı hayır, ve ortalamalar bunu yanlış söylüyordu
+
+**Ne yapıldı:** M1 (donuk ChemBERTa-2 384-d + donuk ESM-2 650M 1280-d →
+concat → [512, 256] MLP) 13 rejim × 5 tohum = 65 bölme üzerinde eğitildi ve
+**doğrulama** kümesinde değerlendirildi. İlk koşu 19 dakika; R4'ün 50 bölmesi
+aşağıdaki protokol hatası yüzünden 35 dakikada yeniden koştu. Test kümesi
+açılmadı.
+
+### Sonuçlar (doğrulama, tohumlar arası ortalama)
+
+| Rejim | M1 | M0 | B1 | eşleşmiş M1−M0 | M1'in kazandığı |
+| --- | --- | --- | --- | --- | --- |
+| R1 (hedef görülmüş) | **0,833** | 0,849 | 1,166 | **−0,016** | **5/5** |
+| R2 (bileşik görülmemiş) | 1,079 | **1,031** | 1,218 | +0,048 | 0/5 |
+| R3 (hedef görülmemiş) | 1,461 | 1,331 | **1,309** | +0,130 | 1/5 |
+| R4* (doğrulama aile içi) | 0,804–0,875 | 0,793–0,845 | 1,144–1,181 | +0,011…+0,041 | 0–3/5 |
+
+### Kapının cevabı: hayır
+
+Kapının sorusu *M1, B1–B3'ü ve M0'ı geçiyor mu?* idi ve K60 nereye
+bakılacağını daraltmıştı: R3, doğrulama kümesinde eğitimde görülmemiş hedef
+bulunan **tek** rejim, yani transfer hakkında doğrulamadan bir iddia
+kurulabilecek tek yer. **Orada M1 hiçbir ölçütte geçmiyor.**
+
+### Asıl metodolojik bulgu: ortalamalar ile eşleşmiş karşılaştırma çelişiyor
+
+Tohumlar arası ortalamalara bakılırsa M1, R3'te sıralama ölçütlerinin
+hepsinde önde: Pearson 0,223 vs 0,183, Spearman 0,204 vs 0,169, CI 0,568 vs
+0,557. **Bu okuma yanlış.** Tohum tohum:
+
+| R3 ölçüt | eşleşmiş M1−M0 | M1'in daha iyi olduğu tohum |
+| --- | --- | --- |
+| Pearson | +0,040 | 3/5 |
+| Spearman | +0,035 | **1/5** |
+| CI | +0,011 | **1/5** |
+| kalibre RMSE | −0,003 | 3/5 |
+
+Pearson ortalamasındaki farkın **tamamı tek bir tohumdan** geliyor: tohum
+1'de M0'ın Pearson'ı **−0,016**'ya çöküyor (M1'in 0,254). O tohum dışında M1
+dörtte üçünde geride; Spearman ve CI'da beşte dörtte geride. Doğru ifade:
+**M1, R3'te M0'dan daha iyi sıralamıyor.**
+
+M1'in gerçek farkı **kararlılık**: R3 Pearson'ı tohumlar arasında 0,14–0,26,
+M0'ın −0,02 ile 0,31 arasında. Daha iyi değil, hangi hedef kümelerinin
+dışarıda kaldığına daha az bağımlı.
+
+Bu, K60'ta eklenen eşleşmiş karşılaştırmanın ikinci kez kazandığı yer. İlkinde
+küçük bir farkın gürültü olmadığını gösterdi; burada görünür bir üstünlüğün
+var olmadığını gösterdi. İki yönde de çalışıyor, ve bu rapora **tam olarak bu
+şekilde** yazıldı — ortalamalar tablosu tek başına yanlış sonuca götürüyordu.
+
+### Kayma, temsil kalitesiyle birlikte büyüyor
+
+R3'teki kâhin kaymaları: B1 −0,06 → B2 +0,01 → B3 +0,28 → M0 +0,33 →
+**M1 +0,48**. Model eğitim hedefleri hakkında ne kadar çok şey öğrenirse,
+görülmemiş bir hedefi bildiğine doğru o kadar güçlü çekiyor. M1'in eğimi de
+0,396 — tahminler hem yarım log birim aşağı kaymış hem de gereğinden fazla
+yayılmış: kendinden emin biçimde yanlış. Kalibre edildiğinde 1,269, M0'ın
+1,272'siyle ayırt edilemez (eşleşmiş fark −0,003).
+
+### Üç tasarım kararı
+
+**1. Boyut bazında standardizasyon, yalnızca eğitim satırlarından.** İki kol
+farklı ölçekte geliyor (molekül |v| medyanı 9,67, protein 5,32; boyut bazında
+std medyanı 0,188 vs 0,057) ve protein kolunun bir boyutunun std'si kendi
+medyanının **27 katı** (1,56) — standardize edilmeden o tek boyut protein
+yarısını domine ederdi. İstatistikler **eğitim satırlarından** alınıyor, tablo
+tamamından değil: dışarıda bırakılmış bir hedefin vektörü modelin girdi
+ölçeğine karışırsa bu kaçaktır, ve R3'te tam olarak rejimin saklamak için var
+olduğu şey hakkında kaçaktır.
+
+Hesap, tablonun kendi satırları üzerinde **ağırlıklı iki geçişle** yapılıyor,
+toplanmış kopya üzerinde değil: 200.000 protein satırını 1.280 float64 kolonda
+toplamak 2 GB geçici bellek isterdi, oysa toplandığı tablonun 565 satırı var.
+`E[x²]−E[x]²` kısayolu kullanılmadı — bir boyutun yayılımı ortalamasının
+yanında küçük olduğunda iki neredeyse eşit sayıyı çıkarıyor, ki bu boyutlar
+tam olarak öyle görünüyor. Doğrudan karşılaştırmalı test var.
+
+**2. Erken durdurma doğrulama kümesinde değil, eğitimden oyulmuş gruplu bir
+iç kümede.** Config `early_stopping_patience: 10` diyordu, ama doğrulama
+kümesinde durmak modeli onu seçen veriyle puanlamak ve B1–B3 ile M0'ın hiç
+sahip olmadığı bir avantaj vermek olurdu. Eğitim satırlarının %10'u, **grup
+bütün olarak** ayrılıyor.
+
+Gruplama asıl nokta: R3'te rastgele bir iç bölme eğitimle aynı hedefleri
+içerirdi, yani model hedefleri ezberlerken de iyileşmeye devam eder ve erken
+durdurma **en çok ezberleyen modeli seçerdi** — ölçülen başarısızlığın tam
+kendisi.
+
+**3. Hiçbir şey ayarlanmadı.** Genişlikler, dropout, öğrenme oranı, yığın
+boyutu ve sabır config'de koşudan önce sabitlendi. Havuzlama `mean`, çünkü
+config önceden öyle diyordu; `cls` diskte duruyor ve kullanılmadı — yani M1,
+M0'ın sahip olmadığı bir model-seçim avantajı almadı.
+
+**Kalan asimetri, adıyla yazıldı:** M1 nerede duracağını bir iç kümede
+seçiyor, M0'ın 600 ağacı sabitti. İç küme skorlama kümesi değil, yani kaçak
+değil — ama M0'ın sahip olmadığı bir serbestlik derecesi. M1 kıl payı
+kazanırsa eşlenmiş rövanş, M0'a aynı iç bölmede erken durdurma vermektir.
+(Kazanmadı, yani rövanş şimdilik gerekmiyor.)
+
+### Bir protokol hatası, raporun kendi öz-denetimiyle yakalandı
+
+Rapora bir kolon eklendi: **`iç−doğ`** = iç durdurma kümesinin RMSE'si eksi
+doğrulama kümesinin RMSE'si. Sıfıra yakın olması gerekir; iç bölme, skorlanan
+katmanın dağılımını yansıtmalı.
+
+İlk koşuda bu kolon R4'te **+0,20 … +0,37**, diğer her yerde ~0 çıktı. Sebebi:
+R4'ün iç durdurma kümesini **hedef kümelerine göre** ayırmıştım, gerekçe
+olarak da "R4'ün dış bölmesi bir aileyi dışarıda bırakıyor, eşleşen iç bölme
+ikinci bir aileyi de bırakmak zorunda kalırdı" diye yazmıştım. Bu gerekçe
+alakasızdı: `split_r4a`, R4'ün **doğrulama** katmanını eğitim ailelerinden
+`rng.permutation(remaining)` ile kuruyor — rastgele satırlar, tam olarak R1
+gibi. Yani iç bölmenin de rastgele olması gerekiyordu.
+
+Sonucu: M1 görülmemiş hedeflerde seçilip görülen hedeflerde puanlanıyordu.
+100 çağdan **5–11'inde** duruyordu ve R4 RMSE'leri 1,02–1,08 çıkıyordu.
+`R4: "random"` düzeltmesinden sonra `iç−doğ` R4'te de ~0 (−0,003…+0,004),
+çağlar 48–92'ye çıktı ve RMSE'ler **0,18–0,24 düzeldi** — M1 ile M0 arasındaki
+tüm farktan büyük bir düzeltme.
+
+**Hata sonuçlar görüldükten sonra bulundu ve bu açıkça kaydediliyor.**
+E3/K31 disiplini bir eşiğin veriye bakıldıktan sonra seçilmesini yasaklıyor;
+bu o değil, çünkü düzeltmenin yönünü bölme kurulum kodu belirliyor, hangi
+ayarın daha iyi puan verdiği değil. Yine de iddianın denetlenebilir kalması
+için ilk koşu silinmedi:
+`data/interim/m1_runs_superseded_r4_target_inner.parquet`. R1, R2 ve R3 bu
+hatadan etkilenmedi, yani kapının cevabı değişmiyor — düzelen tek şey, R4
+satırlarının artık gerçek bir karşılaştırma olması.
+
+### Çağ bütçesi bağlayıcı: bazı satırlar alt sınır
+
+R1'de beş tohumun beşi, R4'ün üç ailesinde bir kısmı 100 çağ bütçesine dayandı
+ve iç RMSE hâlâ iyileşiyordu. Bütçe önceden sabitlendiği için büyütülmedi, ama
+rapora ⚠ işareti eklendi: sabır tükendiği için duran bir koşu yakınsamıştır,
+bütçe dolduğu için duran koşunun RMSE'si **ulaşabileceğinin alt sınırıdır**.
+İkisi aynı sayıyı yazdığı için işaret olmadan ayırt edilemezdi. M1'in R1 ve
+R4 sayıları bu yüzden olduğundan kötü olabilir — ki bu, M1 lehine bir
+belirsizlik ve öyle raporlandı.
+
+### Ürün için ne demek
+
+v2 tasarımının yedek planı devreye giriyor: ürünün vaadi bir transfer iddiası
+değil, **kanıt paneli + geri getirme aracı** olarak yazılmalı. M1'in R3'te
+M0'ı sıralamada da geçmediği göz önüne alındığında, modelin görülmemiş
+hedeflere dair bir iddiası yok.
+
+Son söz 8. aşamada: buradaki sıralama ölçütleri (Pearson/Spearman/CI) ürünün
+gerçek ölçütü değil. Ürün sıralı bir liste veriyor, yani ölçüt D6′ geri
+getirme protokolü ve Recall@1% (K52). Bu tablo o testi ikame etmiyor; yalnızca
+iyimser olmak için bir sebep bırakmıyor.
+
+### Yan iş: üç script'te kopyalanmış kod tek yere taşındı
+
+Bölme keşfi (`discover_splits`), gömme tablosu yükleme (`load_tables`),
+eşleşmiş karşılaştırma hücresi (`paired_rmse_cell`) ve kalibrasyon bölümü üç
+script'te kopyalanmaya başlamıştı. `dti.runs` ve `dti.embeddings`'e taşındı —
+özellikle gömme indeks eşlemesi için önemli, çünkü o eşleme yanlış olsa her
+tahmin başka bir molekülün vektörünü kullanır ve hiçbir şey çökmez.
+
+**Nerede / Where:** `src/dti/fusion.py`, `tests/test_fusion.py` (20 test),
+`scripts/09_m1.py`, `reports/tables/11_m1.md`,
+`data/interim/m1_runs.parquet`,
+`data/interim/m1_runs_superseded_r4_target_inner.parquet`
+
+
 ## Açık sorular / Open questions
 
 - **Tez formatı.** Bölümün zorunlu şablonu henüz verilmedi. Geldiğinde K5
@@ -1285,6 +1452,24 @@ sonra D6'/Recall@1%) M0'ın 0,183'ünün üstüne çıkıyor mu.
   eşleme fiilen çakışıyor: PPDMs aktivite düzeyinde ek bilgi vermiyor ve
   R3/R4'ün `tid` üzerinden gruplaması temsil birimiyle tutarlı. Bölme kodunda
   ayrı bir doğrulama gerekmiyor.
+- **12 Aralık kapısı cevaplandı (K61): hayır.** M1, R3'te M0'ı ve B1'i
+  hiçbir ölçütte geçmiyor. Ürünün vaadinin *kanıt paneli + geri getirme
+  aracı* olarak yeniden yazılması v2 tasarımının yedek planı; **karar
+  kullanıcıya ait.**
+- **Eşlenmiş rövanş (M0'a erken durdurma).** M1 nerede duracağını bir iç
+  kümede seçiyor, M0'ın 600 ağacı sabit. M1 kazanmadığı için rövanş şimdilik
+  gerekmiyor; M1 bir noktada öne geçerse gerekir (K61).
+- **Çağ bütçesi R1 ve R4'te bağlayıcı.** 100 çağ, bu rejimlerde sabır
+  tükenmeden doluyor ve M1'in sayıları alt sınır. Büyütmek M1 lehine bir
+  değişiklik olacağı için bu koşuda yapılmadı; **önceden yazılmış ayrı bir
+  ablasyon** olarak koşulabilir.
+- **Kalibrasyon süzgecinin ekseni.** `regimes_with_unseen_targets` yalnız
+  hedef eksenini görüyor; R2 tabloya %0,06'lık bir tesadüfle giriyor (doğru
+  sonuç, yanlış sebep). Koşu başına iki eksende kayma payı kaydedilmesi 8.
+  aşamaya bırakıldı (K61).
+- **R4'ün test katmanı için iç bölme.** Test katmanı aile dışı, yani orada
+  gruplu bir iç durdurma kümesi gerekir — doğrulama için `random` olan kural
+  oradan çıkarılamaz. **Test kümesi açılmadan önce yazılmalı** (K61).
 - **İyon kanallarında yardımcı altbirimler.** `ion channel` ön eki, gözenek
   oluşturmayan yardımcı altbirim ailelerini de kapsıyor. K20'den sonra aile
   35 hedefe indi; hangi hedeflerin yardımcı altbirim olduğu ve çıkarılmaları

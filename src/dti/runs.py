@@ -12,11 +12,39 @@ here rather than written twice.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from collections.abc import Sequence
 
 import numpy as np
 import pandas as pd
+
+
+SPLIT_PATTERN = re.compile(r"^(?P<regime>.+)_seed(?P<seed>\d+)\.parquet$")
+
+
+def discover_splits(
+    splits_dir: Path, regimes=None, seeds=None
+) -> list[tuple[str, int, Path]]:
+    """Every split file on disk, optionally narrowed to some regimes or seeds.
+
+    Driven by what is in the directory rather than by a list in the script: a
+    regime added to `05_build_splits.py` is then scored without touching the
+    model scripts, and a regime missing from disk is a visibly shorter run
+    rather than a silent omission.
+    """
+    found = []
+    for path in sorted(splits_dir.glob("*.parquet")):
+        match = SPLIT_PATTERN.match(path.name)
+        if not match:
+            continue
+        regime, seed = match["regime"], int(match["seed"])
+        if regimes and regime not in regimes:
+            continue
+        if seeds and seed not in seeds:
+            continue
+        found.append((regime, seed, path))
+    return found
 
 
 def merge_runs(
@@ -62,11 +90,52 @@ def regimes_with_unseen_targets(baselines: pd.DataFrame) -> list[str]:
     It is a filter on reporting rather than on computing: the variants cost one
     `polyfit`, so they are always computed and stored, and deciding later what
     to show never means refitting a model.
+
+    **What this detects and what it does not.** It sees the target axis only.
+    R2 passes it, but on 0.06% of rows -- a handful of targets whose every
+    measurement involves a held-out compound -- not because R2 is a
+    target-holdout regime. R2's variants are worth showing anyway, since its
+    validation fold is 100% held-out *compounds* and the decomposition
+    describes that shift just as well. So the filter returns the right set
+    ({R2, R3} on validation, and R4 as well once the out-of-family test fold
+    is opened), and for R2 it returns it by luck. The honest fix is a recorded
+    per-run shift share on both axes; it is not worth a refit of three models
+    to change which rows a diagnostic table prints, so it is written down here
+    instead and belongs with the stage-8 work that opens the test set.
     """
     if "b1_fallback_share" not in baselines.columns:
         return sorted(baselines["regime"].unique())
     share = baselines.groupby("regime")["b1_fallback_share"].max()
     return sorted(share.index[share.fillna(0.0) > 0])
+
+
+def paired_rmse_cell(
+    left: pd.DataFrame, right: pd.DataFrame, baseline: str = "B1_target_mean"
+) -> str:
+    """`left` minus `right` on the same seed, averaged, plus the seeds left wins.
+
+    Returns the cell's contents without the surrounding pipes, so a caller can
+    place it anywhere in a row.
+
+    Comparing two means over seeds carries the between-split difficulty
+    variation with it: in R3 the seeds spread by +-0.06 RMSE because which
+    target clusters got held out changes how hard the fold is. That spread
+    swamps a 0.02 margin. Subtracting within a seed removes it, and the win
+    count says whether what is left is consistent or a coin flip.
+
+    When `right` is a baseline table, B1 is the comparator rather than the
+    best of B1-B3, because picking the winning baseline after seeing the
+    numbers makes the floor a little lower than any single baseline really is.
+    """
+    if "baseline" in right.columns:
+        right = right[right["baseline"] == baseline]
+    paired = left.merge(right, on="seed", suffixes=("_left", "_right"))
+    if paired.empty:
+        return "—"
+    difference = paired["rmse_left"] - paired["rmse_right"]
+    wins = int((difference < 0).sum())
+    marker = "**" if difference.mean() < 0 else ""
+    return f"{marker}{difference.mean():+.3f}{marker} ({wins}/{len(difference)})"
 
 
 LABELS = {"regime": "Rejim", "baseline": "Taban", "model": "Model"}
@@ -115,6 +184,12 @@ def calibration_section(
         "model değil, teşhis. Bir model sıralamayı doğru yapıp seviyeyi",
         "kaçırabilir; sabit tahminden kötü bir RMSE bunu ayırt etmiyor, bu",
         "tablo ayırt ediyor.",
+        "",
+        "Tabloda yalnızca doğrulama kümesi eğitimden kaymış rejimler var: R2",
+        "(bileşikler dışarıda) ve R3 (hedefler dışarıda). R1 ve R4'ün",
+        "doğrulama kümeleri eğitim dağılımından geliyor, yani ayrıştırılacak",
+        "bir kayma yok — R4'ün aile dışı **test** kümesi açıldığında",
+        "satırları kendiliğinden görünecek.",
         "",
         "| " + " | ".join([LABELS.get(c, c) for c in group] + HEADINGS) + " |",
         "| " + " | ".join(["---"] * (len(group) + len(HEADINGS))) + " |",

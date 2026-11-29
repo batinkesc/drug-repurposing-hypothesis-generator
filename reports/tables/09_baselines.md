@@ -109,8 +109,17 @@ model değil, teşhis. Bir model sıralamayı doğru yapıp seviyeyi
 kaçırabilir; sabit tahminden kötü bir RMSE bunu ayırt etmiyor, bu
 tablo ayırt ediyor.
 
+Tabloda yalnızca doğrulama kümesi eğitimden kaymış rejimler var: R2
+(bileşikler dışarıda) ve R3 (hedefler dışarıda). R1 ve R4'ün
+doğrulama kümeleri eğitim dağılımından geliyor, yani ayrıştırılacak
+bir kayma yok — R4'ün aile dışı **test** kümesi açıldığında
+satırları kendiliğinden görünecek.
+
 | Rejim | Taban | ham | kaydırılmış | kalibre | kayma | eğim |
 | --- | --- | --- | --- | --- | --- | --- |
+| R2 | B1_target_mean | 1.218 | 1.217 | 1.211 | 0.043 | 0.789 |
+| R2 | B2_ligand_only | 1.245 | 1.244 | 1.238 | 0.024 | 0.765 |
+| R2 | B3_protein_only | 1.223 | 1.222 | 1.218 | 0.045 | 0.829 |
 | R3 | B1_target_mean | 1.309 | 1.303 | 1.303 | -0.063 | — |
 | R3 | B2_ligand_only | 1.317 | 1.314 | 1.281 | 0.013 | 0.458 |
 | R3 | B3_protein_only | 1.583 | 1.544 | 1.300 | 0.278 | 0.050 |
