@@ -1709,6 +1709,12 @@ alan temsilinin kendisi değil.
   eşleme fiilen çakışıyor: PPDMs aktivite düzeyinde ek bilgi vermiyor ve
   R3/R4'ün `tid` üzerinden gruplaması temsil birimiyle tutarlı. Bölme kodunda
   ayrı bir doğrulama gerekmiyor.
+- **D6′-RT kipi, RT ile birlikte düştü.** K50 sırayı sabitliyor: önce RT
+  uygunluğu, sonra pozitif seçimi. RT-uygun çift sayısı 8 olduğundan
+  D6′-RT'nin pozitif havuzu da boş — yani D6′ yalnız **zamandan bağımsız**
+  kipte koşabilir, ki tasarım belgesinin kendi tablosunda bu "örneklem büyük,
+  iddia zayıf" olarak yazılı. Güçlü kipin geri gelmesi K63'teki (b) yoluna
+  bağlı. Bu, D6′ kurulmadan önce bilinmesi gereken bir sonuç.
 - **RT'nin test penceresi (K63).** Kilitli testten bir zamansal sayı
   üretilemiyor; bağlanma alanı tablosu ChEMBL 37'de en yeni kayıtlar için
   üretilmemiş. Üç yol K63'te; **(b) UniProt/InterPro alan sınırları** öneri.
