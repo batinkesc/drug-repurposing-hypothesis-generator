@@ -23,6 +23,10 @@ Aileler arası ortalama farkı, R4'te üç RMSE varyantının (ham, ortalama-kay
 
 The spread of family means is the direct justification for the three RMSE variants in R4: transferring to a held-out family produces a systematic offset.
 
+**UYARI — bu yayılımın sebebi biyoloji değil (K58).** Ölçüldü: yayılımın **%42'ye kadarı** ölçüm türü bileşiminden geliyor. IC50, aynı çiftte Ki/Kd'nin 0,48 log birim altında kalıyor ve IC50 oranı aileye göre %30 ile %85 arasında değişiyor. Ki/Kd-yalnız çiftlerde yayılım 0,716'dan 0,452'ye düşüyor ve ailelerin **sıralaması değişiyor** — iyon kanalları en düşükten neredeyse en yükseğe çıkıyor. Üç RMSE varyantı hâlâ gerekli (model gerçekten bu yayılımla karşılaşıyor), ama "X ailesi daha zayıf bağlanıyor" türü bir cümle bu veriden kurulamaz. Ayrıntı: `reports/tables/08_measurement_inventory.md`.
+
+**WARNING -- this spread is not biology (K58).** Up to 42% of it is measurement-type composition: IC50 runs 0.48 log units below Ki/Kd for the same pair, and the IC50 share ranges from 30% to 85% across families. On Ki/Kd-only pairs the spread falls to 0.452 and the family ORDERING changes. The three RMSE variants are still required; statements about families binding more or less tightly are not.
+
 | Family | Mean | Std | Min | p25 | p50 | p75 | Max |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | G protein-coupled receptors | 7.07 | 1.25 | 3.60 | 6.15 | 7.04 | 7.96 | 11.00 |

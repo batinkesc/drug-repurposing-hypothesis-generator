@@ -926,6 +926,114 @@ mimari tercih değil, kaza olur.
 (`models.m1_frozen_lm.batch_size_embedding_chem`)
 
 
+---
+
+## K58 — Ölçüm envanteri: tek model kalıyor, ama 0,72 yayılımı biyoloji değil
+
+**Soru (K41/K55):** Süzgeç Ki, Kd ve IC50'yi birlikte alıp pChEMBL ekseninde
+birleştiriyor. Üçü aynı şeyi ölçmüyor — Kd bağlanma afinitesi, Ki inhibisyon
+sabiti, IC50 belirli bir deney koşulundaki yarı maksimum inhibisyon derişimi.
+Karışım savunulabilir mi, yoksa Ki/Kd ayrı model mi almalı?
+
+**Önceden sabitlenen karar kuralı:** Ortanca *eşleştirilmiş* fark 0,5 log
+birimi aşarsa karışım sistematik kayma taşıyor sayılır ve Ki/Kd-yalnız model
+tek ablasyon olarak geri gelir. Eşiğin gerekçesi aile içi standart sapmanın
+(1,21–1,41) ve aileler arası yayılımın (0,72) büyüklüğü. **Eşik veriye
+bakılmadan sabitlendi** (E3/K31 mantığı).
+
+### Ölçüm 1 — eşleştirilmiş kayma
+
+Hem bağlanma hem fonksiyonel ölçümü olan **11.235 çift** üzerinde, eşleştirilmiş
+tasarımla (çiftin kendisi kontrol edilerek):
+
+| Ölçüt | Değer |
+| --- | --- |
+| Ortanca fark (IC50 − Ki/Kd) | **−0,480** |
+| Ortalama fark | −0,497 |
+| Çeyrekler arası | −1,040 … 0,000 |
+| Wilcoxon p | ~0 |
+
+**Karar: eşik aşılmadı, tek model kalıyor.** Ama bunu temiz bir geçiş olarak
+sunmak yanlış olur: **−0,480, eşiğin 0,02 altında.** Kuralı önceden
+sabitlediğim için sonucu kabul ediyorum — eşiği sonradan oynatmak kuralın var
+olma sebebini yok eder — ama sınırda olduğu tezde yazılmalı.
+
+Kaymanın **yönü teorinin öngördüğü yönde**: Cheng-Prusoff ilişkisi gereği
+IC50 ≥ Ki, yani pIC50 ≤ pKi. Beş ailenin hepsinde fark negatif. Bu, farkın
+rastgele uyuşmazlık değil **gerçek bir ölçek farkı** olduğunu doğruluyor.
+
+### Ölçüm 2 — kuralın kapsamadığı şey
+
+Aynı iki ölçüm ikinci bir şey ima ediyor ve karar kuralı bunu sormuyordu.
+**IC50 oranı aileye göre dramatik biçimde değişiyor:**
+
+| Aile | IC50 % (aktivite) | Eşleştirilmiş kayma | Doğan sapma |
+| --- | --- | --- | --- |
+| GPCR | 33,2 | −0,530 | −0,157 |
+| Proteaz | 70,8 | −0,305 | −0,207 |
+| İyon kanalı | 77,3 | −0,600 | −0,460 |
+| Nükleer reseptör | 81,2 | −0,545 | −0,429 |
+| Kinaz | 86,6 | −0,300 | −0,256 |
+
+IC50 oranının yayılımı **53 puan**. Sistematik bir kayma, aile bağımlı
+oranlarda veriye gömülüyorsa sonuç bir karıştırıcıdır.
+
+**Ölçüm türü sabit tutulduğunda yayılım:**
+
+| Alt küme | Çift | Aileler arası yayılım |
+| --- | --- | --- |
+| Tümü | 283.353 | **0,716** |
+| Yalnız IC50 | 163.999 | 0,775 |
+| Yalnız Ki/Kd | 109.018 | **0,452** |
+
+Yalnız ölçüm karışımından doğan sapmaların yayılımı 0,303 log birim, yani
+gözlenen 0,716'nın **%42'si**.
+
+**Sıralama kararlı değil — somut kanıt.** Bütün çiftlerde iyon kanalları en
+düşük ortalamaya sahip aile (6,357). Ki/Kd-yalnız çiftlerde **7,050'ye
+çıkıyor**, yani neredeyse en yükseğe. Kinaz ters yönde hareket ediyor
+(6,924 → 6,797, en düşük oluyor). Nükleer reseptör en yükseğe çıkıyor (7,249).
+
+### Bunun değiştirdiği şey
+
+**Değişmeyen:** E4'ün üç RMSE varyantı hâlâ gerekli. Model gerçekten 0,72 log
+birimlik bir yayılımla karşılaşıyor; o yayılımın sebebi ne olursa olsun
+dışarıda bırakılan aileye geçişte sistematik kayma yapacak.
+
+**Değişen: sebebin ne olduğu.** K21'de bu yayılımı ailelerin pChEMBL
+dağılımlarının farklı olmasına bağlamıştım. Ölçüm gösteriyor ki yayılımın
+büyük kısmı ailelerin biyolojik olarak farklı bağlanması değil, **farklı
+deneylerle ölçülmüş olmaları**. `reports/tables/04_dataset_profile.md` bu
+uyarıyı taşıyacak şekilde güncellendi.
+
+**Tezde kurulamayacak cümle:** "X ailesi daha zayıf/güçlü bağlanıyor."
+**Kurulabilecek cümle:** "X ailesinin pChEMBL dağılımı daha düşük, ve bunun
+yaklaşık yarısı ölçüm türü bileşiminden geliyor."
+
+### Ki/Kd-yalnız veri setinin maliyeti (ödenmedi, kayıt için)
+
+119.354 çift (%42,1), 374 hedef — yani 283.353 çift ve 565 hedefin karşılığında
+%58 veri ve 191 hedef kaybı. Kayma eşiği aşsaydı bu bedel ödenecekti.
+
+### Deneysel heterojenlik (K55)
+
+49.424 çiftin tekrarlı ölçümü var. Bunların tekrarları büyük ölçüde **farklı
+deneylerden** geliyor, yani aynı pChEMBL değeri aynı deney bağlamından
+gelmiyor. 13.935 çift tutarsız işaretli (>1,0 log yayılım), 11.456 çift ölçüm
+türü karıştırıyor. Ayrıntı raporda.
+
+### Sıradaki aşamaya etkisi
+
+7. aşama **tek kez** koşacak — envanterin asıl amacı bu riski kapatmaktı ve
+kapandı. Ek olarak değerlendirmede `assay_types` kırılımının taşınması
+gerekiyor: sonuçlar ölçüm türüne göre ayrıştırılabilir olmalı, yoksa bir
+rejimdeki başarı farkının ölçüm bileşiminden mi geldiği söylenemez.
+
+**Nerede / Where:** `scripts/06b_measurement_inventory.py`,
+`reports/tables/08_measurement_inventory.md`,
+`scripts/04_build_dataset.py` (profil uyarısı)
+
+
 ## Açık sorular / Open questions
 
 - **Tez formatı.** Bölümün zorunlu şablonu henüz verilmedi. Geldiğinde K5
