@@ -35,8 +35,10 @@ zaman aslını döndürmüyor (`tests/test_diagnostics.py`).
 | --- | --- | --- | --- | --- | --- | --- |
 | M0 | R1 | 0.849 | +0.424 ± 0.004 | +0.450 ± 0.005 | +0.440 ± 0.003 | 0.00e+00 |
 | M0 | R3 | 1.331 | +0.008 ± 0.017 | +0.014 ± 0.018 | +0.058 ± 0.048 | 0.00e+00 |
+| M0 | RT | 1.101 | +0.178 ± 0.004 | +0.189 ± 0.005 | +0.205 ± 0.003 | 0.00e+00 |
 | M1 | R1 | 0.833 | +0.532 ± 0.009 | +0.580 ± 0.016 | +0.557 ± 0.010 | 0.00e+00 |
 | M1 | R3 | 1.461 | +0.031 ± 0.047 | +0.125 ± 0.093 | +0.115 ± 0.049 | 0.00e+00 |
+| M1 | RT | 1.179 | +0.170 ± 0.010 | +0.222 ± 0.010 | +0.212 ± 0.014 | 0.00e+00 |
 
 ## D5 — hedef ön yanlılığı / the target prior
 
@@ -55,8 +57,10 @@ gerçek %60 iken, hedef ön yanlılığını öğrenmiş ve fazlasını değil.
 | --- | --- | --- | --- | --- | --- | --- |
 | M0 | R1 | 0.405 | 0.179 | 2.26 | 0.637 | 1.157 |
 | M0 | R3 | 0.300 | 0.225 | 1.33 | 0.297 | 1.144 |
+| M0 | RT | 0.518 | 0.197 | 2.63 | 0.463 | 1.128 |
 | M1 | R1 | 0.332 | 0.179 | 1.86 | 0.750 | 1.157 |
 | M1 | R3 | 0.516 | 0.225 | 2.29 | 0.506 | 1.144 |
+| M1 | RT | 0.503 | 0.197 | 2.55 | 0.534 | 1.128 |
 
 ## Nasıl okunur / How to read this
 
@@ -100,6 +104,21 @@ Sıralama sinyali var ama çözünürlüğü aile, hedef değil — bir geri
 getirme aracı için bu, "doğru aileyi öneriyor" demek, "doğru hedefi"
 demek değil.
 
+### Zamansal bölmede çöküş yok — yani çöküş hedefe özgü
+
+RT'de aile içi ikame / küresel ikame oranı **%94 (M0)** ve
+**%77 (M1)**. Yani zamansal kaymanın altında iki model de *hangi*
+proteini okumaya devam ediyor. R3'teki hedef düzeyi çöküş, genel bir
+dağılım kayması belirtisi değil, **özellikle görülmemiş proteine**
+ait.
+
+M1'in hedef çözünürlüğü üç rejimde: **R1 %92 → RT %77 → R3 %25.**
+Hedefler görülmedikçe model aile düzeyine çekiliyor.
+
+Bu, K63'ün kalibrasyon sayılarıyla aynı sonucun bağımsız bir
+doğrulaması: orada RT kaymaları −0,04 ve −0,05 iken R3'te +0,33 ve
++0,48 çıkmıştı. İki farklı ölçüm, aynı ayrım.
+
 ### D5 — gerçeklik çoğunlukla hedef *içinde*
 
 pChEMBL varyansının yalnız **%18'i (R1) / %23'ü (R3)** hedefler
@@ -112,6 +131,12 @@ fazlası hedef kimliğiyle açıklanıyor, gerçekte dörtte birinden azı
 D3 ile birlikte okunduğunda tek bir cümle çıkıyor: **M1 görülmemiş
 bir hedefe ailesinin seviyesini atıyor ve o hedef içinde molekülden
 moleküle neredeyse değişmiyor.**
+
+RT'de iki model de hedefe R1'den **daha fazla** yükleniyor (oran 2,63
+ve 2,55; R1'de 2,26 ve 1,86): zamansal kayma altında modeller her
+hedef hakkında bildiklerine çekiliyor. Ama molekülü okumayı
+sürdürüyorlar (+0,205 ve +0,212), yani bu R3'teki çöküş değil —
+temkinlilik.
 
 ### Duman testi — geçiyor, ama görülmemiş hedefte kıl payı
 

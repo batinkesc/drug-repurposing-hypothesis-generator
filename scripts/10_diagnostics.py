@@ -48,7 +48,13 @@ from dti.diagnostics import (  # noqa: E402
     substituted_indices,
 )
 from dti.embeddings import load_tables  # noqa: E402
-from dti.fusion import fit_for_split, predict_pairs  # noqa: E402
+from dti.fusion import (  # noqa: E402
+    INNER_MODES,
+    fit_for_split,
+    grouping_for,
+    predict_pairs,
+    row_groups,
+)
 from dti.metrics import pearson, rmse  # noqa: E402
 from dti.runs import discover_splits, merge_runs  # noqa: E402
 
@@ -212,12 +218,9 @@ def run_m1(config, data, y, splits, m1_runs, verbose=True):
     )["tid"].to_numpy()
     family = target_families(data, protein_order)
 
-    interim = config.path("interim")
-    groups = {
-        "compound": np.load(interim / "compound_clusters.npy")[compound_index],
-        "target": np.load(interim / "target_clusters.npy")[target_index],
-        "random": None,
-    }
+    groups = row_groups(
+        config.path("interim"), compound_index, target_index
+    )
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     compound_device = torch.as_tensor(compound_index, device=device, dtype=torch.long)
@@ -230,11 +233,12 @@ def run_m1(config, data, y, splits, m1_runs, verbose=True):
         train_rows = split.loc[split["fold"] == "train", "row"].to_numpy(np.int64)
         eval_rows = split.loc[split["fold"] == "val", "row"].to_numpy(np.int64)
 
-        grouping = next(
-            head["inner_grouping"][prefix]
-            for prefix in sorted(head["inner_grouping"], key=len, reverse=True)
-            if regime.startswith(prefix)
-        )
+        grouping = grouping_for(regime, head["inner_grouping"])
+        if groups[grouping] is None and grouping != "random":
+            raise SystemExit(
+                f"{regime} needs the {grouping!r} inner split but its key is "
+                "missing; run scripts/11_rt_split.py first"
+            )
         fitted, molecule, protein = fit_for_split(
             molecule_table=molecule_table,
             protein_table=protein_table,
@@ -248,6 +252,7 @@ def run_m1(config, data, y, splits, m1_runs, verbose=True):
             head=head,
             seed=seed,
             device=device,
+            inner_mode=INNER_MODES[grouping],
         )
 
         def predict_fn(molecule_rows, protein_rows):
@@ -340,6 +345,21 @@ def interpretation() -> list[str]:
         "getirme aracı için bu, \"doğru aileyi öneriyor\" demek, \"doğru hedefi\"",
         "demek değil.",
         "",
+        "### Zamansal bölmede çöküş yok — yani çöküş hedefe özgü",
+        "",
+        "RT'de aile içi ikame / küresel ikame oranı **%94 (M0)** ve",
+        "**%77 (M1)**. Yani zamansal kaymanın altında iki model de *hangi*",
+        "proteini okumaya devam ediyor. R3'teki hedef düzeyi çöküş, genel bir",
+        "dağılım kayması belirtisi değil, **özellikle görülmemiş proteine**",
+        "ait.",
+        "",
+        "M1'in hedef çözünürlüğü üç rejimde: **R1 %92 → RT %77 → R3 %25.**",
+        "Hedefler görülmedikçe model aile düzeyine çekiliyor.",
+        "",
+        "Bu, K63'ün kalibrasyon sayılarıyla aynı sonucun bağımsız bir",
+        "doğrulaması: orada RT kaymaları −0,04 ve −0,05 iken R3'te +0,33 ve",
+        "+0,48 çıkmıştı. İki farklı ölçüm, aynı ayrım.",
+        "",
         "### D5 — gerçeklik çoğunlukla hedef *içinde*",
         "",
         "pChEMBL varyansının yalnız **%18'i (R1) / %23'ü (R3)** hedefler",
@@ -352,6 +372,12 @@ def interpretation() -> list[str]:
         "D3 ile birlikte okunduğunda tek bir cümle çıkıyor: **M1 görülmemiş",
         "bir hedefe ailesinin seviyesini atıyor ve o hedef içinde molekülden",
         "moleküle neredeyse değişmiyor.**",
+        "",
+        "RT'de iki model de hedefe R1'den **daha fazla** yükleniyor (oran 2,63",
+        "ve 2,55; R1'de 2,26 ve 1,86): zamansal kayma altında modeller her",
+        "hedef hakkında bildiklerine çekiliyor. Ama molekülü okumayı",
+        "sürdürüyorlar (+0,205 ve +0,212), yani bu R3'teki çöküş değil —",
+        "temkinlilik.",
         "",
         "### Duman testi — geçiyor, ama görülmemiş hedefte kıl payı",
         "",

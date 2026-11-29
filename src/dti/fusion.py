@@ -64,6 +64,7 @@ stopping on the same inner split.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 import torch
@@ -359,6 +360,55 @@ def train_head(
         n_fit=len(fit_rows),
         n_stop=len(stop_rows),
     )
+
+
+# Each inner grouping and the `inner_split` mode it implies. One table, used
+# by every script that fits M1: `09_m1.py` gained "temporal" for RT and
+# `10_diagnostics.py` did not, which crashed with a KeyError only once RT was
+# diagnosed -- the third time duplicated orchestration has drifted in this
+# project.
+INNER_MODES = {
+    "random": "random",
+    "compound": "grouped",
+    "target": "grouped",
+    "temporal": "trailing",
+}
+
+
+def grouping_for(regime: str, mapping: dict) -> str:
+    """Which inner grouping this regime uses, matched on the longest prefix.
+
+    `R4a_gpcr` and `R4b_protease` both pick up the `R4` rule. An unconfigured
+    regime raises rather than falling through to a random split -- the one
+    failure mode that would quietly undo a regime's design.
+    """
+    for prefix in sorted(mapping, key=len, reverse=True):
+        if regime.startswith(prefix):
+            return mapping[prefix]
+    raise KeyError(
+        f"no inner grouping configured for regime {regime!r}; add it to "
+        "models.m1_frozen_lm.head.inner_grouping"
+    )
+
+
+def row_groups(
+    interim: "Path", compound_index: np.ndarray, target_index: np.ndarray
+) -> dict[str, np.ndarray | None]:
+    """Per-row group ids for every inner grouping the config can name.
+
+    The compound and target cluster files are the same ones the splits
+    themselves were built from, so the inner split groups rows exactly the way
+    the outer split did rather than by a second, almost-identical clustering.
+    `temporal` is RT's first-reporting year and is absent until
+    `11_rt_split.py` has run.
+    """
+    years = interim / "rt_row_years.npy"
+    return {
+        "random": None,
+        "compound": np.load(interim / "compound_clusters.npy")[compound_index],
+        "target": np.load(interim / "target_clusters.npy")[target_index],
+        "temporal": np.load(years) if years.exists() else None,
+    }
 
 
 def fit_for_split(

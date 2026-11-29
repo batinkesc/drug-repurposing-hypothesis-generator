@@ -13,6 +13,8 @@ import pytest
 import torch
 
 from dti.fusion import (
+    grouping_for,
+    row_groups,
     FusionHead,
     Standardiser,
     inner_split,
@@ -328,3 +330,43 @@ def test_an_unknown_inner_split_mode_is_refused():
     failure mode that would quietly undo the regime's design."""
     with pytest.raises(ValueError, match="unknown inner split mode"):
         inner_split(np.arange(10), np.zeros(10, dtype=int), 0.2, 0, mode="temporal")
+
+
+def test_every_configured_grouping_has_a_mode():
+    """The bug this test exists for: `09_m1.py` gained the "temporal" grouping
+    for RT and `10_diagnostics.py` kept its own copy of the map without it, so
+    diagnosing RT died on a KeyError after ten minutes of fitting. One table
+    now, and this checks the config cannot name a grouping it lacks."""
+    from dti.config import load_config
+    from dti.fusion import INNER_MODES
+
+    configured = load_config()["models"]["m1_frozen_lm"]["head"]["inner_grouping"]
+    unknown = set(configured.values()) - set(INNER_MODES)
+    assert not unknown, f"no inner_split mode for {unknown}"
+
+
+def test_the_longest_matching_prefix_wins():
+    mapping = {"R1": "random", "R4": "random", "R4b": "target"}
+    assert grouping_for("R4b_gpcr", mapping) == "target"
+    assert grouping_for("R4a_gpcr", mapping) == "random"
+
+
+def test_an_unconfigured_regime_raises():
+    """Rather than falling through to a random split, which would quietly undo
+    the regime's design."""
+    with pytest.raises(KeyError, match="no inner grouping configured"):
+        grouping_for("RX", {"R1": "random"})
+
+
+def test_row_groups_tolerates_a_missing_temporal_key():
+    """RT's year file does not exist until 11_rt_split.py has run; the other
+    groupings must still load."""
+    from dti.config import load_config
+
+    config = load_config()
+    groups = row_groups(
+        config.path("interim"), np.array([0, 1]), np.array([0, 1])
+    )
+    assert set(groups) == {"random", "compound", "target", "temporal"}
+    assert groups["random"] is None
+    assert len(groups["compound"]) == 2

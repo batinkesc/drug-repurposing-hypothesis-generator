@@ -39,7 +39,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from dti.config import REPO_ROOT, load_config  # noqa: E402
 from dti.embeddings import load_tables  # noqa: E402
-from dti.fusion import fit_for_split, predict  # noqa: E402
+from dti.fusion import (  # noqa: E402
+    INNER_MODES,
+    fit_for_split,
+    grouping_for,
+    predict,
+    row_groups,
+)
 from dti.metrics import aggregate_seeds, evaluate  # noqa: E402
 from dti.runs import (  # noqa: E402
     calibration_section,
@@ -48,74 +54,6 @@ from dti.runs import (  # noqa: E402
     paired_rmse_cell as paired,
     regimes_with_unseen_targets,
 )
-
-
-def grouping_for(regime: str, mapping: dict) -> str:
-    """Which grouping the inner early-stopping split uses for this regime.
-
-    Matched on the regime's prefix, so `R4a_gpcr` and `R4b_protease` both pick
-    up the `R4` rule and a regime added later cannot silently fall through to
-    a random split -- the one failure mode that would quietly break R3.
-    """
-    for prefix in sorted(mapping, key=len, reverse=True):
-        if regime.startswith(prefix):
-            return mapping[prefix]
-    raise SystemExit(
-        f"no inner grouping configured for regime {regime!r}; add it to "
-        "models.m1_frozen_lm.head.inner_grouping"
-    )
-
-
-def load_row_groups(config, compound_index: np.ndarray, target_index: np.ndarray):
-    """Per-row compound-cluster and target-cluster ids.
-
-    The same two cluster files the splits themselves were built from, mapped
-    through the same index arrays -- so the inner split groups rows exactly the
-    way the outer split did, rather than by a second, almost-identical
-    clustering.
-    """
-    interim = config.path("interim")
-    compound_clusters = np.load(interim / "compound_clusters.npy")
-    target_clusters = np.load(interim / "target_clusters.npy")
-    years_path = interim / "rt_row_years.npy"
-    return {
-        "compound": compound_clusters[compound_index],
-        "target": target_clusters[target_index],
-        "random": None,
-        # RT only, and absent until 11_rt_split.py has run.
-        "temporal": np.load(years_path) if years_path.exists() else None,
-    }
-
-
-GROUPING_NAMES = {
-    "compound": "bileşik kümeleri",
-    "target": "hedef kümeleri",
-    "random": "rastgele satırlar",
-}
-
-# Turkish locative suffix, which follows how the digit is pronounced rather
-# than how it is written: R1 "bir" -> R1'de, R2 "iki" -> R2'de, R3 "üç" and
-# R4 "dört" end voiceless -> R3'te, R4'te. A single blanket "'te" was wrong
-# for half of them.
-LOCATIVE = {"R1": "'de", "R2": "'de", "R3": "'te", "R4": "'te"}
-
-
-def grouping_summary(mapping: dict) -> str:
-    """Describe the inner grouping from the config rather than from memory.
-
-    The first run's report said "R3 and R4: target clusters" in prose while
-    the config had already been corrected, which is how a document starts
-    lying about the code that generates it.
-    """
-    by_kind: dict[str, list[str]] = {}
-    for regime, kind in sorted(mapping.items()):
-        by_kind.setdefault(kind, []).append(regime)
-    parts = []
-    for kind, regimes in sorted(by_kind.items()):
-        named = " ve ".join(regimes[:-1]) + (" ve " if len(regimes) > 1 else "")
-        named += regimes[-1] + LOCATIVE.get(regimes[-1], "'te")
-        parts.append(f"{named} {GROUPING_NAMES.get(kind, kind)}")
-    return ", ".join(parts)
 
 
 def epoch_cell(subset: pd.DataFrame, budget: int, agg: dict) -> str:
@@ -441,7 +379,7 @@ def main() -> int:
     molecule_table, protein_table, compound_index, target_index, pooling = load_tables(
         config, data, pooling
     )
-    groups = load_row_groups(config, compound_index, target_index)
+    groups = row_groups(interim, compound_index, target_index)
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(
@@ -488,7 +426,7 @@ def main() -> int:
             head=head,
             seed=seed,
             device=device,
-            inner_mode="trailing" if grouping == "temporal" else "grouped",
+            inner_mode=INNER_MODES[grouping],
         )
         predicted = predict(
             result.model,

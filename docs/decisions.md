@@ -1545,6 +1545,44 @@ yokluğu bağlanmamanın kanıtı değil, o yüzden bu bir duman testi — özg�
 kanıtlayamaz, yalnız yüksek sesle başarısız olabilir. Başarısız olmuyor ama o
 eşiğe yaklaşıyor.
 
+### Ek (K63'ten sonra): RT'de çöküş yok
+
+Teşhisler zamansal bölmede de koşturuldu:
+
+| Model | Rejim | aile içi | küresel | molekül | aile içi / küresel |
+| --- | --- | --- | --- | --- | --- |
+| M0 | RT | +0,178 | +0,189 | +0,205 | **%94** |
+| M1 | RT | +0,170 | +0,222 | +0,212 | **%77** |
+
+Zamansal kaymanın altında iki model de *hangi* proteini okumaya devam ediyor.
+**M1'in hedef çözünürlüğü üç rejimde: R1 %92 → RT %77 → R3 %25.** Hedefler
+görülmedikçe model aile düzeyine çekiliyor, ve R3'teki çöküş genel bir
+dağılım kayması belirtisi değil — özellikle görülmemiş proteine ait. Bu,
+K63'ün kalibrasyon sayılarının (RT kaymaları −0,04/−0,05, R3 +0,33/+0,48)
+bağımsız bir doğrulaması: iki farklı ölçüm, aynı ayrım.
+
+D5'te RT ilginç bir yön gösteriyor: iki model de hedefe R1'den **daha fazla**
+yükleniyor (oran 2,63 ve 2,55; R1'de 2,26 ve 1,86). Zamansal kayma altında
+modeller her hedef hakkında bildiklerine çekiliyor — ama molekülü okumayı
+sürdürüyorlar, yani bu R3'teki çöküş değil, temkinlilik.
+
+### Bir yan hata: gruplama haritasının üçüncü kopyası
+
+RT teşhisleri ilk denemede on dakika fit ettikten sonra `KeyError: 'temporal'`
+ile düştü. `09_m1.py`'ye RT için eklenen "temporal" gruplaması
+`10_diagnostics.py`'nin kendi kopyasında yoktu. Bu, bu projede kopyalanmış
+orkestrasyonun **üçüncü** kayması (ilki K61'de R4'ün iç bölmesi, ikincisi
+gömme indeks eşlemesi), o yüzden yamanmadı: `INNER_MODES`, `grouping_for` ve
+`row_groups` `dti.fusion`'a taşındı ve **config'in adlandırdığı her
+gruplamanın bir `inner_split` modu olduğunu doğrulayan bir test** eklendi —
+hatayı on dakika fit etmeden yakalayacak olan şey.
+
+Refaktörün eski sayıları değiştirmediği doğrulandı: `inner_split`'te
+`groups is None` kontrolü mod kontrollerinden sonra geldiği için "grouped" ve
+"random" modları groups=None ile aynı rastgele dala düşüyor, yani R1 ve R4
+aynı. Teşhislerin yeniden-fit denetimi bunu ampirik olarak da doğruladı
+(otuzun otuzunda fark 0,00e+00).
+
 **Nerede / Where:** `src/dti/diagnostics.py`, `tests/test_diagnostics.py`
 (18 test), `scripts/10_diagnostics.py`, `reports/tables/12_diagnostics.md`,
 `data/interim/diagnostic_runs.parquet`

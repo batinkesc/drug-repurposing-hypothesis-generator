@@ -62,7 +62,7 @@ a research and teaching triage tool, not clinical decision support.
 
 **Veri seti:** 283.353 hedef–bileşik çifti, 565 hedef, 190.339 molekül, 5
 protein ailesi, pChEMBL ortanca 6,92.
-**Test:** 181 test geçiyor.
+**Test:** 185 test geçiyor.
 
 ### Modelleme sonuçları / Modelling results
 
@@ -102,8 +102,9 @@ Hiçbiri ayarlanmadı. `B1` kolonu her rejimde en iyi taban çizgisi.
   bu "doğru aileyi öneriyor" demek, "doğru hedefi" demek değil.
 - **Seviye çöküşü dağılım kaymasının genel belirtisi değil.** Görülmemiş
   hedefte kâhin kaymaları M0 +0,33 ve M1 +0,48; zamansal bölmede −0,04 ve
-  −0,05, yani iki model de zamanda iyi kalibre. Başarısızlık özellikle
-  görülmemiş **proteine** ait.
+  −0,05, yani iki model de zamanda iyi kalibre. İkame testleri aynı şeyi
+  bağımsız olarak söylüyor: M1'in hedef çözünürlüğü **R1 %92 → RT %77 →
+  R3 %25**. Başarısızlık özellikle görülmemiş **proteine** ait.
 - **Protein kolu görülen hedefi ezberliyor, görülmemişte çöküyor.** Yalnız
   protein tabanı B3, R1'de B1'e eşit (1,169 vs 1,166) ama R3'te 1,583 — sabit
   tahminin altında, Pearson 0,026. Kâhin kalibrasyonunun eğimi **0,050**: en
