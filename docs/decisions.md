@@ -1034,6 +1034,98 @@ rejimdeki başarı farkının ölçüm bileşiminden mi geldiği söylenemez.
 `scripts/04_build_dataset.py` (profil uyarısı)
 
 
+---
+
+## K59 — Taban çizgileri kuruldu: protein kolu görülen hedefi ezberliyor, görülmemişte çöküyor
+
+**Ne yapıldı:** B1 (hedef ortalaması), B2 (yalnız ligand) ve B3 (yalnız
+protein) 13 rejim × 5 tohum = 65 bölme üzerinde, her rejimde **yeniden fit
+edilerek** kuruldu ve **doğrulama** kümesinde değerlendirildi.
+
+**Test kümesi açılmadı.** `training.test_set_locked` bir taahhüt; script'te
+kurala bağlandı: `--test` tek başına reddediliyor, `--unlock-test-set-i-mean-it`
+de gerekiyor. Böylece test kümesini açmak varsayılan değil, kabuk geçmişinde
+görünen bilinçli bir eylem.
+
+### Tasarım: B2 ve B3 neden gömme üzerine kuruldu
+
+B2 ve B3, M1'in kullanacağı donuk gömmelerin üzerine ridge regresyon — yani
+M1'in iki kolundan birini kapatmış hâli. Bunun sebebi, M1'in bu ikisinin
+iyisine göre avantajının tam olarak **etkileşimi modellemenin değeri** olması:
+bir DTI modelinin iddia ettiği ve aslında yapmaması en kolay olan şey. Bai ve
+ark. bunu adıyla koyuyor: ilacın ya da hedefin tek başına çağrışımı öngörü
+gücü taşır, yani model hiçbir etkileşim öğrenmeden iyi skor alabilir.
+
+### Kesin bir hesap kısaltması (test edildi)
+
+B2 ve B3 tek bir tarafa baktığı için özellik matrislerinde en fazla molekül
+başına (190.339) ya da hedef başına (565) bir farklı satır var; eğitim
+bölmesinde ise ~200.000 satır. Kareli kayıpta ikisi eşdeğer: satırlar üzerindeki
+toplam, grup ortalamaları üzerinde ağırlıklı bir toplam artı katsayılardan
+bağımsız bir grup-içi terime ayrışıyor. Ridge cezası veriye bağlı olmadığı için
+bu düzenlileştirmeyle de geçerli. **B3 böylece 200.000 satır yerine 565 satır
+fit ediyor.** Bu bir kesinlik iddiası olduğu için doğrudan karşılaştırmayla
+test edildi (`test_group_aggregation_is_exact_against_the_direct_fit`),
+dengesiz grup boyutlarıyla — eşit boyutlarda ağırlıklar etkisiz kalır ve test
+ağırlıklar yok sayılsa bile geçerdi.
+
+### Sonuçlar (doğrulama kümesi, tohumlar arası ortalama)
+
+| Rejim | B1 | B2 | B3 | B1 geri düşme |
+| --- | --- | --- | --- | --- |
+| R1 | **1,166** | 1,206 | 1,169 | %0 |
+| R2 | **1,218** | 1,245 | 1,223 | %0 |
+| R3 | **1,309** | 1,317 | 1,583 | **%100** |
+| R4* (aile içi) | 1,144–1,181 | 1,180–1,227 | 1,146–1,182 | %0 |
+
+### Üç bulgu
+
+**1. B3, görülen hedeflerde B1'e eşit — protein kolu ezberliyor.** R1'de B1
+1,166, B3 1,169; fark gürültü düzeyinde. B3'ün 565 farklı girdi üzerinde ridge
+ile yaptığı şey pratikte hedef ortalamasını geri kurmak. Bu, protein
+temsilinin bir şey *anladığının* kanıtı değil — yalnızca hedefi tanıdığının.
+
+**2. Görülmemiş hedefte protein kolu çöküyor.** R3'te B3 RMSE **1,583**, sabit
+tahmin yapan B1'in (**1,309**) belirgin biçimde **altında**, Pearson
+**0,026 ± 0,063** — yani sıfır. ESM-2 dizi gömmesi, eğitimde görülmemiş bir
+proteine aktarılabilir hiçbir sinyal taşımıyor. Bir regresyon modelinin sabit
+tahminden kötü olması tahminlerin korelasyonsuz biçimde değişmesinden gelir:
+model ekstrapole ediyor ve yanlış ekstrapole ediyor.
+
+Bu, projenin merkezindeki sorunun taban çizgisi düzeyinde zaten görünür hâle
+gelmesi demek. M1'in R3'te B1'i geçmesi, protein kolunun bir şey öğrendiğinin
+**tek** kanıtı olacak.
+
+**3. Ligand kolu tek başına küçümsenmeyecek kadar güçlü.** B2 Pearson R1'de
+0,329, R2'de 0,266, R3'te 0,159. Literatürdeki uyarı bu veri setinde de
+geçerli, ve M1'in B2'yi geçmesi ligand yanlılığından fazlasını yaptığının
+kanıtı olacak.
+
+### Raporlama kusuru, bulunup düzeltildi
+
+Tablonun ilk hâli **R4 satırlarını transfer ölçüyormuş gibi sunuyordu** ve
+sayılar R1'e çok benzediği için "aile dışı genelleme kolay" diye okunabilirdi.
+Bu yanlış: **R4'ün doğrulama kümesi dışarıda bırakılan aileden değil, eğitim
+ailelerinden geliyor.** Bu bilinçli bir karar — dışarıda bırakılan aileden
+alınacak bir doğrulama kümesi o aileyi model seçimine sızdırırdı, ki R4'ün
+yapmaması gereken tek şey bu.
+
+Kanıt tablonun kendisinde: R4'te B1'in geri düşme oranı %0 (doğrulama
+hedeflerinin hepsi eğitimde görülmüş) ve **R4a ile R4b satırları birebir
+aynı**, çünkü R4b süzgeci yalnız test kümesini süzüyor. Rapora bu uyarı
+belirgin biçimde eklendi: R4 satırları aile içi performans, aile dışı zorluk
+ancak test kümesi açıldığında görünecek.
+
+**Yan sonuç:** R3, zorluğunun doğrulama kümesinde görünen **tek** rejim —
+çünkü hedef gruplarını eğitim, doğrulama ve testten birlikte dışarıda
+bırakıyor. R2 de bileşik kümelerini öyle bırakıyor ama hedefler paylaşıldığı
+için B1 orada hâlâ çalışıyor.
+
+**Nerede / Where:** `src/dti/baselines.py`, `tests/test_baselines.py` (9 test),
+`scripts/07_baselines.py`, `reports/tables/09_baselines.md`,
+`data/interim/baseline_runs.parquet`
+
+
 ## Açık sorular / Open questions
 
 - **Tez formatı.** Bölümün zorunlu şablonu henüz verilmedi. Geldiğinde K5
