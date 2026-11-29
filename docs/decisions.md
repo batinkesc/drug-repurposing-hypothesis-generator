@@ -1872,6 +1872,185 @@ not edildi.
 `data/interim/d6_runs.parquet`
 
 
+---
+
+## K65 — Güven katmanı kuruldu: tek bir quantile kova içinde yanılıyor, ve görülmemiş hedefte aralık uyarının kendisi
+
+**Ne yapıldı:** Split-conformal tahmin aralıkları (sinyal 3) ve kat dışı hedef
+güvenilirlik işareti (sinyal 2) kuruldu; R1, R2, R3, RT × 5 tohum × B1/M0/M1
+üzerinde ölçüldü. 50,8 dakika, 20 bölme, 40 yeniden fit.
+
+### Üretilen şey tahmin aralığı, güven aralığı değil
+
+Güven aralığı bir parametreyi kapsar; bu, bir sonraki gözlemi kapsar. Ayrım
+burada bilgiçlik değil: tek bir tahmin edilmiş afinitenin yanında "%95 güven"
+okuyan bir kullanıcı bunu modelin kendinden eminliği sanır, ölçülen değerin
+nereye düşeceği değil. Arayüzde ilk ad kullanılmıyor.
+
+### Üç yerde sessiz hata yapılabilirdi
+
+**Yarıçap sıra istatistiği, `numpy.quantile` değil.** Sonlu örneklem garantisi
+sıralı mutlak artıkların `k = ceil((n+1)·0,80)`'incisini gerektiriyor. Sıra
+istatistikleri arasında ara değer bulmak — olağan quantile fonksiyonunun
+yaptığı şey — biraz küçük bir yarıçap verir ve garantiyi sessizce geçersiz
+kılar. 1..100 artıkları için doğru cevap 81,0; `np.quantile` 80,2 diyor. Test
+ikisinin farkını pinliyor.
+
+**Örnek yetmediğinde cevap sonsuz.** n = 3 ile %80'de `k = 4 > 3`; o düzey
+belgelenemiyor. Kod en büyük artığı döndürüp "yaklaşık" demiyor, sonsuz
+döndürüyor ve rapor "kalibre edilemedi" yazıyor.
+
+**Kalibrasyon bölmesi rastgele olmak zorunda — erken durdurmanın tam tersi.**
+K61'de R4'ün iç bölmesinin gruplu *olmaması* hataydı. Burada gruplu *olması*
+hata olurdu: split-conformal'ın garantisi kalibrasyon ve değerlendirme
+noktalarının değiştirilebilir (exchangeable) olmasına dayanıyor ve onları
+gruplara ayırmak garantiyi yok eden şeyin kendisi. İki bölme birbirine
+benziyor, zıt şeyler istiyor; gerekçe ikisinin de kullanıldığı yere yazıldı.
+
+**Taban veriden değil konformal sınırdan alındı.** n kalibrasyon noktasıyla
+kapsama en az 0,80 ve en çok 0,80 + 1/(n+1); n = 100 aşımı yüzde birin altına
+çiviliyor. Yani ölçülen kapsama bundan fazla sapıyorsa gerçek sapma.
+
+### Havuzlanmış kapsama tutuyor — ve bu yalnız sağlamlık kontrolü
+
+| Rejim | B1 | M0 | M1 |
+| --- | --- | --- | --- |
+| R1 | 0,799 | 0,799 | 0,800 |
+| R2 | 0,799 | 0,797 | 0,798 |
+| R3 | 0,801 | 0,801 | 0,800 |
+| RT | 0,800 | 0,799 | 0,800 |
+
+Split-conformal'ın verdiği garanti tam olarak bu, **marjinal** kapsama.
+Bulgu kova içinde.
+
+### Deneyin sonucu: tek quantile kova içinde yanılıyor
+
+Nominal 0,80'den mutlak sapma, kovalar üzerinden:
+
+| Rejim | global, ort. | kova başına, ort. | global, en kötü | kova başına, en kötü |
+| --- | --- | --- | --- | --- |
+| R1 | 0,085 | **0,015** | 0,243 | **0,096** |
+| R2 | 0,027 | **0,007** | 0,093 | **0,026** |
+| R3 | 0,020 | **0,005** | 0,086 | **0,015** |
+| RT | 0,017 | **0,006** | 0,047 | **0,020** |
+
+En çarpıcısı R1: global kipte kimyasal olarak yeni kovada kapsama **0,612**,
+tanıdık kovada 0,808. **%80'lik olduğu söylenen bir aralık o satırların yalnız
+%61'ini kapsıyor.** Kova başına kalibre edildiğinde 0,783.
+
+Sebep mekanik: R1'de tanıdık kovada ~19.154 satır, yeni kovada ~132 satır var.
+Tek quantile çoğunluğun artıklarıyla belirleniyor, azınlık kovası altında
+kalıyor. Kovalar dengeliyken tek quantile bir uzlaşma oluyor, sapma küçülüyor
+— ama yön hep aynı.
+
+**Uyarı:** R1'in yeni kovası ~132 satır. Taban (100) konformal *sınırı*
+denetliyor, ölçümün gürültüsünü değil; bu büyüklükte ölçülen kapsamanın
+standart sapması ~0,035, yani kova başına kipte kalan sapmanın bir kısmı
+gürültü.
+
+### B1 de yanılıyor — ve bu, bulguyu güçlendiriyor
+
+Koşudan önce B1'i bu deneyin **negatif kontrolü** sayıyordum: B1 hedef
+ortalamasını veriyor, molekülü hiç okumuyor, dolayısıyla hatası kimyasal
+yeniliğe bağlı olmamalı. R2 duman testi bunu destekliyor görünmüştü
+(0,797 / 0,812 / 0,787). **Yanlıştı.** R1'de B1'in yeni kovadaki kapsaması
+**0,611** — M0'ın 0,612'siyle aynı yerde.
+
+Yani kimyasal olarak yeni bir satırın ölçülen değeri, kimyayı hiç kullanmayan
+bir tahmin ediciden de daha uzağa düşüyor. **"Kimyasal yenilik" etiketi "model
+için zor" demiyor, "bu satır zor" diyor** — kova etkisi modelin kusuru değil,
+verinin özelliği. Ürün için sonucu: kova başına kalibrasyon modelin kalitesi ne
+olursa olsun gerekli; iyi bir model bile tek quantille sunulursa yeni kimyada
+verdiği sözü tutmaz.
+
+### Aralık genişliği: modelin ne kattığı, ve nerede hiçbir şey katmadığı
+
+| Rejim | B1 | M0 | M1 |
+| --- | --- | --- | --- |
+| R1 | 3,03 | **2,13** | 2,07 |
+| R2 | 3,16 | **2,62** | 2,74 |
+| R3 | 3,46 | 3,46 | 3,79 |
+| RT | 3,27 | **2,84** | 3,05 |
+
+**R3 satırı, K60–K62'nin bulgusunu ürün diline çeviriyor.** Görülmemiş
+hedefte M0'ın aralığı 3,46 birim, B1'in 3,46 — **fark yok**. M1'in 3,79, yani
+hedef ortalamasından **daha geniş**. Model aralığı daraltamıyor, M1
+genişletiyor. Kullanıcı ±1,73 log birimlik bir aralık görüyor ve dürüst
+okunuşu "bilmiyoruz". **Ayrı bir uyarı yazmak gerekmiyor: sinyalin kendisi
+uyarı.**
+
+Literatür çıpası %80 düzeyinde ~1,65 birim (Svensson ve ark.). Bütün
+genişlikler çıpanın üstünde, en iyi durumda ~1,3 katı. Çıpa hedef değil,
+bağlam: bu ölçekte geniş aralıklar normal ve ürünün dili buna göre kurulmak
+zorunda — **sıralama aracı, nokta tahmin aracı değil.**
+
+100 kalibrasyon tabanı bu veride hiç devreye girmedi; her kova tabanı geçti.
+Kural duruyor — D6′'nın yeni kovası (11 pozitif, K64) aynı tür tabanın
+gerçekten devreye girdiği yer.
+
+### Sinyal 2: iki sınır, ikisi de raporlanmak zorunda
+
+| Model | hedef | geçiyor | gri | değerlendirme yetersiz | kesin |
+| --- | --- | --- | --- | --- | --- |
+| M0 | 565 | 267 | 3 | 295 | 238 |
+| M1 | 565 | 267 | 3 | 295 | 221 |
+
+**Değerlendirilemeyen hedef payı %52.** 565 hedefin 295'inde kat dışı tahmin
+sayısı 30 tabanının altında; hedef başına ortanca kat dışı tahmin 28, yani
+taban tam dağılımın ortasına düşüyor. Beş tohumun doğrulama katmanları
+birleştirilse pay düşerdi, ama o zaman işaret tek bir fit edilmiş modeli değil
+beş modelin karışımını tarif ederdi — tohum başına hesap bilinçli tercih.
+
+**İşaret, en çok gerektiği yerde hesaplanamıyor.** R1'de, hedeflerin eğitimde
+görüldüğü rejimde, model değerlendirilebilir hedeflerin %99'unda hedef
+ortalamasını geçiyor; işaret pratikte hep yeşil (yalnız 3 gri hedef). Modelin
+gerçekten başarısız olduğu yer görülmemiş hedefler (K60–K62) — ama görülmemiş
+bir hedefin tanımı gereği kat dışı geçmişi yok, yani işaret orada
+üretilemiyor. **Boşluk sinyal 3'le kapanıyor:** R3'te aralık B1 kadar geniş
+kalıyor ve uyarıyı o veriyor. İki sinyalin iki ayrı durumu karşılaması, tek
+bir "güvenilirlik rozeti"ne toplanmamalarının teknik gerekçesi.
+
+### Kapsam ve sınırlar
+
+**K35 uygulandı:** basit sürüm (kova başına split-conformal). dAD kalibrasyon
+çiftlerini bileşik–hedef komşuluğundan alıyor; **atıf verildi, uygulanmadı** ve
+"yerel kalibrasyon uygulanmadı" sınırlılıklara yazıldı.
+
+**İki belirsizlik kaynağı birleştirilmedi:** tohum yayılımı model varyansını,
+konformal aralık tahmin hatasının dağılımını ölçüyor.
+
+**R3'ün kapsaması olduğundan iyimser.** Kalibrasyon bölmesi doğrulama katmanı
+içinde rastgele olmak zorunda, ama R3'ün doğrulaması görülmemiş hedeflerden
+oluştuğu için iki yarı aynı hedefleri paylaşıyor: yarıçap, üzerinde ölçüldüğü
+hedeflerin artıklarından geliyor. Gerçekten yeni bir hedef için aralık daha
+geniş olmak zorunda. Hedefler arası ayrılmış kalibrasyon ise
+değiştirilebilirliği bozardı — bu bir uygulama eksiği değil, protokolün sınırı.
+
+**Bütün sayılar doğrulama katmanında**, kilitli test kümesinden değil.
+
+**4. sinyal (kanıt paneli) kapsam dışı:** arayüz bileşeni, 9. aşamaya ait.
+
+### Koşu sırasında düzeltilen kendi hatam
+
+Script'in docstring'ine şunu yazmıştım: "R1 ve R3'te çiftler bölünüyor ama
+bileşikler bölünmüyor, yani neredeyse her satır tanıdık çıkıyor." Ölçülen
+tanıdık paylar: R1 0,90 · R2 0,22–0,27 · **R3 0,15–0,26** · RT 0,21. R3 hedefe
+göre bölündüğü için "bileşikler eğitimde kalır" diye çıkarmıştım; oysa yalnız
+tutulan hedeflere karşı ölçülmüş bir bileşik eğitimde **hiç** görünmüyor. Kova
+deneyinin dişi R2, R3 ve RT'de var; tanıdıkla dolu olan tek rejim R1. Düz yazı
+artık tablodan üretiliyor (`familiar_share_section`), elle iddia edilmiyor —
+D6′'da da (K64) aynı dersin aynı çözümü.
+
+Ayrıca config'de `evaluation.retrieval` hâlâ `enrichment_top1pct` ve
+`ndcg_k: [10, 50, 100]` diyordu; K52 o adı yasaklamış, D6′ Recall@%1 + NDCG@20
+ölçmüştü. Config hem karar kaydıyla hem kodla çelişiyordu, düzeltildi.
+
+**Nerede / Where:** `src/dti/conformal.py`, `tests/test_conformal.py`
+(27 test), `scripts/13_confidence.py`, `reports/tables/15_confidence.md`,
+`config.yaml: confidence`, `data/interim/confidence_runs.parquet`,
+`data/interim/target_reliability.parquet`
+
+
 ## Açık sorular / Open questions
 
 - **Tez formatı.** Bölümün zorunlu şablonu henüz verilmedi. Geldiğinde K5
@@ -1894,6 +2073,13 @@ not edildi.
   kipte koşabilir, ki tasarım belgesinin kendi tablosunda bu "örneklem büyük,
   iddia zayıf" olarak yazılı. Güçlü kipin geri gelmesi K63'teki (b) yoluna
   bağlı. Bu, D6′ kurulmadan önce bilinmesi gereken bir sonuç.
+- **Sinyal 2 görülmemiş hedefte üretilemiyor (K65).** İşaret yalnız eğitimde
+  görülmüş hedeflerde hesaplanabiliyor ve orada pratikte hep yeşil; modelin
+  başarısız olduğu yerde yok. Boşluğu sinyal 3 kapatıyor, ama ürün dilinde
+  "görülmemiş hedef" ayrı bir durum olarak gösterilmek zorunda.
+- **Hedeflerin %52'si güvenilirlik için değerlendirilemiyor (K65).** Taban 30,
+  hedef başına ortanca kat dışı tahmin 28. Tohumları birleştirmek payı
+  düşürür ama işareti beş modelin karışımı yapar.
 - **D6′'nın yeni kovası boş (K64).** Kimyasal olarak yeni ilaçlarda geri
   getirme ölçülemedi (tohum başına 11 pozitif, K51 tabanının altında).
   Ekstrapolasyon iddiası bu veriyle sınanamaz; faz 4 evrenini genişletmek ya

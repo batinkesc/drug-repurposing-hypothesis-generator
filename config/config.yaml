@@ -508,6 +508,115 @@ evaluation:
     # Held-out known drug-target pairs for approved drugs (ChEMBL clinical
     # phase), scored against a candidate pool whose composition is stated
     # explicitly -- the pool determines these metrics.
-    metrics: ["enrichment_top1pct", "mrr", "ndcg"]
-    ndcg_k: [10, 50, 100]
-    compare_against: ["random", "M0"]
+    #
+    # CORRECTED 2026-11-29: this block still said "enrichment_top1pct" and
+    # ndcg_k [10, 50, 100] after K52 banned the word "enrichment" and D6' was
+    # built and scored with Recall@1% and NDCG@20 (K64). The config disagreed
+    # with both the decision log and the code. The operative definitions live
+    # in `splits.d6_retrieval`; these names are the reporting vocabulary.
+    metrics: ["recall_at_1pct", "mrr", "ndcg"]
+    ndcg_k: [20]
+    compare_against: ["random", "B1", "M0"]
+
+# ---------------------------------------------------------------------------
+# Stage 8 -- the confidence layer
+#
+# The design document calls this the product's main function rather than its
+# decoration, and fixes four signals. Everything below is written BEFORE any
+# calibration residual is looked at, because a quantile chosen after seeing
+# its own coverage is not a conformal quantile.
+# ---------------------------------------------------------------------------
+confidence:
+  # TERMINOLOGY, and it is load-bearing: what this produces is a PREDICTION
+  # interval, not a confidence interval. A confidence interval covers a
+  # parameter; this covers the next observation. The interface uses the former
+  # name nowhere.
+  output: "prediction_interval"
+  level: 0.80                      # the design document's default
+  # Absolute residual. The symmetric choice, and the one whose quantile has
+  # the finite-sample conformal guarantee without further assumptions.
+  nonconformity: "absolute_residual"
+
+  # Half the validation fold calibrates, half is scored. Split at random
+  # within the regime, which is what split-conformal needs: calibration and
+  # evaluation points must be exchangeable with each other. Grouping the
+  # calibration split the way the regime is grouped would BREAK that
+  # exchangeability -- the opposite of the inner-split rule for early
+  # stopping (K61), and worth stating because the two look alike.
+  calibration_fraction: 0.5
+  calibration_split: "random_within_regime"
+
+  # The same edges as `splits.d6_retrieval` and the R2/R4b similarity cutoff.
+  # Reused, not re-chosen: a fresh threshold here would be a threshold picked
+  # after seeing five regimes of results.
+  novelty_bucket_edges: [0.4, 0.7]
+
+  # Both variants are computed and reported side by side. This is the actual
+  # experiment: a single global quantile should over-cover the familiar bucket
+  # and under-cover the novel one, and per-bucket calibration is only worth
+  # its cost if it fixes that.
+  quantile_variants: ["global", "per_bucket"]
+
+  # A bucket with fewer than this many calibration residuals gets NO interval
+  # -- the report says "kalibre edilemedi" instead of printing one.
+  #
+  # Fixed at 100 from the conformal bound itself, not from the data: with n
+  # calibration points the split-conformal interval covers at least 1-alpha
+  # and at most 1-alpha + 1/(n+1). At n = 100 that caps the overshoot at
+  # under one percentage point, so a measured coverage that misses 80% by
+  # more than that is a real miss and not a finite-sample artefact.
+  min_calibration_per_bucket: 100
+
+  # Design rule 1: report MEASURED coverage per novelty bucket, never the
+  # nominal 80%. The conformal guarantee is marginal over the calibration
+  # distribution; it does not promise 80% inside every bucket, and whether it
+  # holds there is a result, not an assumption.
+  report_measured_coverage_per_bucket: true
+
+  # Literature anchor for interval WIDTH at the 80% level in bioactivity
+  # modelling: ~1.65 pChEMBL units (Svensson et al.). Quoted as context, not
+  # as a target to hit -- a valid interval that is far wider than this means
+  # the model has learnt to say "I do not know", which is itself a finding.
+  literature_width_anchor: 1.65
+
+  # K35: the simple version is implemented (split-conformal per novelty
+  # bucket). The dynamic applicability domain (dAD) work draws calibration
+  # pairs from the compound-target neighbourhood; it is CITED and NOT
+  # implemented, and "local calibration not implemented" goes in the
+  # limitations section.
+  local_calibration: "not_implemented_cited_as_dAD"
+
+  # The two uncertainty sources are never merged into one number. Seed spread
+  # measures model variance; the conformal interval measures the distribution
+  # of prediction error. They are different quantities and a single
+  # "calibrated interval" would hide which one is large.
+  merge_seed_spread_into_interval: false
+
+  # Signal 2 -- target reliability.
+  target_reliability:
+    # Does the model beat the target mean ON THIS TARGET? Computed out of
+    # fold (design rule 4): deciding this from a target's own training rows
+    # is a leak that makes the flag optimistic exactly where it should warn.
+    beats: "B1"
+    computed_on: "out_of_fold_validation"
+    # R1, because the product's operating condition for this flag is a known
+    # target with an unmeasured pair. In R3 the target is unseen and the
+    # question "is the model good on this target" has no training evidence to
+    # be out of fold of.
+    regime: "R1"
+    # K54: below this many out-of-fold predictions the target gets a separate
+    # "evaluation insufficient" flag, NOT the grey "model is not better here"
+    # flag. The two send the user in different directions and must not be
+    # collapsed.
+    #
+    # Fixed at 30 without looking: a Wilson 95% interval on a proportion from
+    # 30 trials has a half-width of at most ~0.18, so a rate can only be
+    # separated from 0.5 when it falls outside roughly 0.32-0.68. That is the
+    # resolution this flag needs to mean anything.
+    min_out_of_fold_predictions: 30
+    # Design: "geçme oranının yanında bir belirsizlik aralığı verilir; binom
+    # aralığı yeterli."
+    interval: "wilson_95"
+    # The flag stays at TARGET level and is not split by novelty bucket:
+    # splitting shreds the sample and almost no target would clear the floor.
+    stratify_by_novelty: false

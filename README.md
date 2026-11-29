@@ -57,12 +57,12 @@ a research and teaching triage tool, not clinical decision support.
 | 5 · Bölmeler ve kaçak denetimi (13 rejim × 5 tohum) | ✅ |
 | 6 · Gömme çıkarımı (ChemBERTa-2 + ESM-2 650M) | ✅ |
 | 7 · Taban çizgileri (B1–B3), M0, M1 | ✅ |
-| 8 · Deneyler, teşhisler, geri alma protokolü | 🔶 D3/D5/duman testi ✅, RT ✅, D6′ ✅, güven katmanı ⬜ |
+| 8 · Deneyler, teşhisler, geri alma protokolü | ✅ D3/D5/duman testi, RT, D6′, güven katmanı (sinyal 1–3; sinyal 4 arayüz) |
 | 9 · Uygulama ve tez | ⬜ |
 
 **Veri seti:** 283.353 hedef–bileşik çifti, 565 hedef, 190.339 molekül, 5
 protein ailesi, pChEMBL ortanca 6,92.
-**Test:** 206 test geçiyor.
+**Test:** 233 test geçiyor.
 
 ### Modelleme sonuçları / Modelling results
 
@@ -70,7 +70,7 @@ protein ailesi, pChEMBL ortanca 6,92.
 açılmadı (`training.test_set_locked`). Tam tablolar:
 [`09_baselines.md`](reports/tables/09_baselines.md),
 [`10_m0.md`](reports/tables/10_m0.md),
-[`11_m1.md`](reports/tables/11_m1.md), [`12_diagnostics.md`](reports/tables/12_diagnostics.md), [`13_rt_split.md`](reports/tables/13_rt_split.md), [`14_d6_retrieval.md`](reports/tables/14_d6_retrieval.md).
+[`11_m1.md`](reports/tables/11_m1.md), [`12_diagnostics.md`](reports/tables/12_diagnostics.md), [`13_rt_split.md`](reports/tables/13_rt_split.md), [`14_d6_retrieval.md`](reports/tables/14_d6_retrieval.md), [`15_confidence.md`](reports/tables/15_confidence.md).
 
 | Rejim | Ne ölçüyor | B1 (sabit) | M0 | M1 | Kazanan |
 | --- | --- | --- | --- | --- | --- |
@@ -175,8 +175,56 @@ skorlayıcı tam olarak rastgele beklentiye düşüyor. Tam tablo:
   sayısını 8 bulduğu için D6′-RT'nin pozitifi yok. Tasarım belgesinin kendi
   tablosunda kalan kip "örneklem büyük, **iddia zayıf**" olarak yazılı.
 
+### Güven katmanı — tahmin aralıkları (K65)
+
+Üretilen şey bir **tahmin aralığı**, güven aralığı değil: güven aralığı bir
+parametreyi, bu bir sonraki gözlemi kapsar. Split-conformal, %80 düzeyinde,
+yenilik kovası başına kalibre. Tam tablo:
+[`15_confidence.md`](reports/tables/15_confidence.md).
+
+| Rejim | aralık genişliği B1 | M0 | M1 |
+| --- | --- | --- | --- |
+| R1 | 3,03 | **2,13** | 2,07 |
+| R2 | 3,16 | **2,62** | 2,74 |
+| **R3** | 3,46 | 3,46 | 3,79 |
+| RT | 3,27 | **2,84** | 3,05 |
+
+- **Tek bir quantile kova içinde yanılıyor — ve bu deneyin sonucu.**
+  Havuzlanmış kapsama her rejimde 0,797–0,801, yani split-conformal'ın
+  marjinal garantisi tutuyor. Ama R1'de global quantile kimyasal olarak yeni
+  kovada yalnız **%61** kapsıyor (tanıdık kovada %81). Kova başına kalibre
+  edildiğinde nominalden ortalama sapma R1'de 0,085 → **0,015**, en kötü kova
+  0,243 → **0,096**. Sebep mekanik: tek quantile çoğunluk kovasının
+  artıklarıyla belirleniyor.
+- **Kova etkisi modelin kusuru değil, verinin özelliği.** B1 molekülü hiç
+  okumuyor, ama R1'de yeni kovadaki kapsaması **0,611** — M0'ın 0,612'siyle
+  aynı yerde. "Kimyasal yenilik" etiketi "model için zor" değil, **"bu satır
+  zor"** diyor. Dolayısıyla kova başına kalibrasyon modelin kalitesinden
+  bağımsız olarak gerekli.
+- **Görülmemiş hedefte aralık, uyarının kendisi.** R3'te M0'ın aralığı B1'in
+  aralığıyla **birebir aynı** (3,46), M1'in ise **daha geniş** (3,79). Model
+  aralığı daraltamıyor. Kullanıcı ±1,73 log birimlik bir aralık görüyor;
+  dürüst okunuşu "bilmiyoruz". Ayrı bir uyarı metni gerekmiyor. Bu, K60–K62'nin
+  bulgusunun ürün diline çevirisi.
+- **Sinyal 2 en çok gerektiği yerde hesaplanamıyor.** Hedef güvenilirlik
+  işareti kat dışı hesaplanıyor ve R1'de değerlendirilebilir hedeflerin
+  %99'unda yeşil çıkıyor (565 hedefin yalnız 3'ü gri). Modelin başarısız
+  olduğu yer görülmemiş hedefler, ama görülmemiş bir hedefin tanımı gereği kat
+  dışı geçmişi yok. Boşluğu sinyal 3 kapatıyor. Ayrıca hedeflerin **%52'si**
+  taban altında kaldığı için "değerlendirme yetersiz" işareti alıyor — bu
+  "model burada iyi değil" ile aynı şey değil ve arayüzde ayrı duruyor.
+- **Genişlikler literatür çıpasının üstünde.** %80 düzeyinde beklenen ~1,65
+  pChEMBL birimi (Svensson ve ark.); en iyi durumda ~1,3 katındayız. Çıpa hedef
+  değil, bağlam: ürünün dili buna göre kurulmak zorunda — **sıralama aracı,
+  nokta tahmin aracı değil.**
+- **Sınırlar.** K35 gereği yalnız basit sürüm uygulandı; dAD (yerel
+  kalibrasyon) atıf verildi, uygulanmadı. R3'ün kapsaması olduğundan iyimser:
+  kalibrasyon ve değerlendirme yarıları aynı görülmemiş hedefleri paylaşıyor,
+  çünkü ayırmak değiştirilebilirliği bozardı. Bütün sayılar doğrulama
+  katmanında, kilitli test kümesinden değil.
+
 Ayrıntı ve bu sonuçlara varırken bulunup düzeltilen protokol hataları için
-[`docs/decisions.md`](docs/decisions.md) K59–K64.
+[`docs/decisions.md`](docs/decisions.md) K59–K65.
 
 ### Veri hattından çıkan bulgular / Pipeline findings
 
