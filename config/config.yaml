@@ -267,7 +267,36 @@ models:
     molecule_features: "ECFP4"
     protein_features: ["aa_composition", "kmer_counts"]
     kmer_k: 3
+    # Frequencies, not raw counts: domain length differs systematically between
+    # families (kinase catalytic domain ~260 aa vs some channels far longer),
+    # so counts would encode length -- and therefore family -- in every column.
+    kmer_normalise: true
+    # The k-mer vocabulary is all 20^3 = 8000 possible 3-mers, NOT the 7,895
+    # that occur. Deriving it from the data would make the feature space depend
+    # on the test targets' sequences, which is awkward to defend in R3 where
+    # those targets are meant to be unseen. 105 always-empty columns is a
+    # cheaper price than a transductive assumption.
+    kmer_vocabulary: "all_possible"
     regressor: "lightgbm"
+    # FIXED IN ADVANCE, not tuned. Tuning or early stopping would have to read
+    # a validation set, and validation is what M0 is scored on. M0 is therefore
+    # untuned exactly like B1-B3, and that is reported with its results: if M0
+    # beat M1, a fair rematch would mean tuning both.
+    params:
+      objective: "regression"       # L2, same loss as M1
+      n_estimators: 600
+      learning_rate: 0.05
+      num_leaves: 63
+      min_child_samples: 50         # 10k+ rows per target in places; guards
+                                    # leaves that memorise a single compound
+      feature_fraction: 0.3         # 10,068 mostly-sparse columns
+      bagging_fraction: 0.8
+      bagging_freq: 1
+      lambda_l2: 1.0
+      max_bin: 63                   # most features are binary ECFP bits, so a
+                                    # finer binning buys nothing and costs RAM
+      n_jobs: -1
+      verbose: -1
 
   m1_frozen_lm:
     # Revisions pinned 2026-11-15 (K37). Every loader passes these explicitly:

@@ -164,3 +164,26 @@ def test_aggregate_seeds_tolerates_nan_runs():
     out = metrics.aggregate_seeds(runs)
     assert out["pearson_mean"] == pytest.approx(0.5)
     assert out["pearson_n_runs"] == 3
+
+
+def test_a_constant_predictor_reports_no_calibration_slope():
+    """`np.std` of 43,148 identical float64 values is 1.8e-15, not zero -- the
+    mean it subtracts is a rounded sum. The old guard let that through and
+    `polyfit` fitted a line to rounding noise, reporting slope 0.508 for B1 in
+    R3, where every prediction is the same global mean."""
+    y_true = np.linspace(3.0, 10.0, 43_148)
+    y_pred = np.full(43_148, 6.1234567)
+    assert np.std(y_pred) > 0          # the trap this test exists for
+    variants = metrics.rmse_variants(y_true, y_pred)
+    assert np.isnan(variants.slope)
+    # With no slope to use, calibration can only offer the test mean, which is
+    # what shifting already achieved.
+    assert variants.linear_calibrated == pytest.approx(variants.mean_shifted)
+
+
+def test_a_real_slope_still_survives_the_spread_guard():
+    y_true = np.array([1.0, 2.0, 3.0, 4.0])
+    y_pred = np.array([2.0, 2.5, 3.0, 3.5])   # truth = 2 * pred - 3
+    variants = metrics.rmse_variants(y_true, y_pred)
+    assert variants.slope == pytest.approx(2.0)
+    assert variants.linear_calibrated == pytest.approx(0.0, abs=1e-9)

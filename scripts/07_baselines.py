@@ -41,6 +41,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from dti.baselines import fit_all, predict_target_mean  # noqa: E402
 from dti.config import REPO_ROOT, load_config  # noqa: E402
 from dti.metrics import aggregate_seeds, evaluate  # noqa: E402
+from dti.runs import (  # noqa: E402
+    calibration_section,
+    regimes_with_unseen_targets,
+    merge_runs,
+)
 
 SPLIT_PATTERN = re.compile(r"^(?P<regime>.+)_seed(?P<seed>\d+)\.parquet$")
 
@@ -185,6 +190,12 @@ def write_report(runs: pd.DataFrame, config, evaluated_on: str, pooling: str) ->
                 f"| {fallback_cell} |"
             )
 
+    lines += calibration_section(
+        runs,
+        group=("regime", "baseline"),
+        regimes=regimes_with_unseen_targets(runs),
+    )
+
     lines += [
         "",
         "## Nasıl okunur / How to read this",
@@ -217,6 +228,16 @@ def write_report(runs: pd.DataFrame, config, evaluated_on: str, pooling: str) ->
         "proteine aktarılabilir hiçbir sinyal taşımıyor. Bir regresyon modelinin",
         "sabit tahminden kötü olması, tahminlerin korelasyonsuz biçimde",
         "değişmesinden gelir: model ekstrapole ediyor ve yanlış ekstrapole ediyor.",
+        "",
+        "Kalibrasyon tablosu bunu kesinleştiriyor: B3'ün R3'teki kâhin eğimi",
+        "**0,050**, yani değerlendirme kümesinin kendi istatistiklerini kullanan",
+        "en iyi doğrusal düzeltme bile B3'ün tahminlerini neredeyse düz bir",
+        "çizgiye indiriyor; kalan hata (**1,300**) B1'in sabit tahmininden",
+        "(**1,303**) ayırt edilemiyor. Yani B3'ün sorunu yanlış ölçeklenmiş bir",
+        "sıralama değil — sıralamanın kendisi yok. Bu, Pearson'dan daha güçlü",
+        "bir ifade: kâhin yardımıyla bile kurtarılacak bir şey bulunamıyor.",
+        "Karşılaştırma için B2'nin eğimi 0,458 ve kalibre RMSE'si 1,281 — ligand",
+        "kolunda görülmemiş hedefe taşınan gerçek ama ölçülü bir sinyal var.",
         "",
         "**3. Ligand kolu tek başına küçümsenmeyecek kadar güçlü.** B2'nin Pearson'ı",
         "R1'de 0,329, R2'de 0,266, R3'te 0,159. Literatürdeki uyarı (Bai ve ark.:",
@@ -317,7 +338,7 @@ def main() -> int:
         )
         # R4 is where the scale shift matters, so the three RMSE variants are
         # computed there and nowhere else.
-        want_variants = regime.startswith("R4")
+        want_variants = True   # cheap; what to report is decided later
 
         for name, fit in fits.items():
             if name == "B1_target_mean":
@@ -357,8 +378,9 @@ def main() -> int:
             )
     print()
 
-    runs = pd.DataFrame(records)
-    runs.to_parquet(config.path("interim") / "baseline_runs.parquet", index=False)
+    runs_path = config.path("interim") / "baseline_runs.parquet"
+    runs = merge_runs(runs_path, pd.DataFrame(records), ("regime", "seed", "baseline"))
+    runs.to_parquet(runs_path, index=False)
     out = write_report(runs, config, fold, pooling)
 
     print("\n  best baseline RMSE per regime (mean over seeds):")

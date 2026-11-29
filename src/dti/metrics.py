@@ -168,7 +168,18 @@ def rmse_variants(y_true: np.ndarray, y_pred: np.ndarray) -> RmseVariants:
     # Least-squares affine fit of predictions onto truth. A constant prediction
     # carries no slope information, so the calibrated value falls back to
     # predicting the test mean -- which is exactly what it is worth.
-    if y_true.size >= 2 and np.std(y_pred) > 0:
+    #
+    # The spread test uses `ptp`, not `std`, on purpose. `np.std` of 43,148
+    # identical float64 values is 1.8e-15, not zero: the mean it subtracts is a
+    # rounded sum. That let a constant predictor (B1 in R3, where every target
+    # is unseen and every prediction is the global mean) through this branch,
+    # and `polyfit` dutifully fitted a line to pure rounding noise and reported
+    # a slope of 0.508. `ptp` subtracts nothing, so identical values give
+    # exactly zero. The relative floor covers predictions that vary by an
+    # amount too small to carry a real slope.
+    spread = float(np.ptp(y_pred))
+    scale = max(abs(float(np.mean(y_pred))), 1.0)
+    if y_true.size >= 2 and spread > 1e-12 * scale:
         slope, intercept = np.polyfit(y_pred, y_true, 1)
         calibrated = float(
             np.sqrt(np.mean((y_true - (slope * y_pred + intercept)) ** 2))
@@ -195,8 +206,13 @@ def evaluate(
 ) -> dict[str, float]:
     """All metrics for one prediction set.
 
-    `include_rmse_variants` is switched on for the R4 regimes, where the
-    shift/scale decomposition is needed to interpret the result at all.
+    `include_rmse_variants` adds the shift/scale decomposition, which answers
+    the question a bare RMSE cannot: when a model scores worse than a constant
+    predictor, is the ranking wrong or only the level? It costs one `polyfit`,
+    so the callers switch it on everywhere and decide at report time which
+    regimes it says anything about -- see `dti.runs.regimes_with_unseen_targets`.
+    Computing it unconditionally means a presentation decision never costs a
+    refit.
     """
     y_true, y_pred = _clean(y_true, y_pred)
     result: dict[str, float] = {

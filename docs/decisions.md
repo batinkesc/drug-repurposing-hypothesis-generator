@@ -1126,6 +1126,149 @@ için B1 orada hâlâ çalışıyor.
 `data/interim/baseline_runs.parquet`
 
 
+---
+
+## K60 — M0 kuruldu: hedef görüldüğü her yerde tabanı eziyor, görülmediği yerde kaybediyor — ve kayıp seviyeden
+
+**Ne yapıldı:** M0 (ECFP4 2.048 bit + amino asit kompozisyonu 20 + 3-mer
+frekansları 8.000 → LightGBM) 13 rejim × 5 tohum = 65 bölme üzerinde
+eğitildi ve **doğrulama** kümesinde değerlendirildi. Tasarım matrisi
+283.353 × 10.068, satır başına ~321 sıfırdan farklı değer, 377 MB;
+bir kez kurulup 65 kez satır dilimlendi. Bölme başına ~1,7 dakika,
+toplam 110 dakika. Test kümesi açılmadı.
+
+### Üç tasarım kararı
+
+**Sözlük veriden türetilmiyor.** 3-mer sözlüğü, gözlenen 7.895 değil,
+olası **20³ = 8.000**'in tamamı. Veriden türetmek özellik uzayını test
+hedeflerinin dizilerine bağlardı — R3'te tam olarak görülmemiş olması
+gereken şeylere. 105 her zaman boş kolon, transdüktif bir varsayımdan
+ucuz.
+
+**Frekans, sayım değil.** Alan uzunluğu aileler arasında sistematik
+farklı; ham sayımlar her kolona uzunluğu, dolayısıyla aileyi gömerdi.
+Uzunluk değişmezliği test edildi.
+
+**M0 ayarlanmadı.** Erken durdurma ve hiperparametre araması, M0'ın
+skorlandığı doğrulama kümesini okumak zorunda kalırdı. Taban çizgileri
+de aynı sebepten ayarsız, yani karşılaştırma eşit koşullarda.
+Parametreler config'de gerekçesiyle sabit. **M0 M1'i geçerse adil bir
+rövanş ikisini de ayarlamayı gerektirir** — bu şimdiden yazıldı ki
+sonradan kolaycılık gibi görünmesin.
+
+### Sonuçlar (doğrulama, tohumlar arası ortalama)
+
+| Rejim | M0 RMSE | Pearson | en iyi taban (B1) | eşleşmiş fark | M0'ın kazandığı tohum |
+| --- | --- | --- | --- | --- | --- |
+| R1 | **0,849** | 0,755 | 1,166 | **−0,316** | 5/5 |
+| R2 | **1,031** | 0,606 | 1,218 | **−0,187** | 5/5 |
+| R3 | 1,331 | 0,183 | 1,309 | **+0,022** | **1/5** |
+| R4* (aile içi) | 0,793–0,845 | 0,753–0,793 | 1,144–1,181 | **−0,324…−0,374** | 5/5 |
+
+### Küçük bir farkı okumak: eşleşmiş karşılaştırma
+
+R3'te M0 ile tabanın farkı 0,022, ama tohumlar arası yayılım ±0,064.
+İki ortalamayı karşılaştırmak bu yayılımı taşıyor ve fark gürültü gibi
+görünüyor. Oysa yayılımın kaynağı **hangi hedef kümelerinin dışarıda
+bırakıldığı** — yani tohumun kendisi, modelin değil. Aynı tohumda
+çıkarma yapıldığında (M0ᵢ − B1ᵢ, sonra ortalama) bu düşüyor ve geriye
+tekrarlanabilir bir sonuç kalıyor: **M0 beş tohumun yalnızca birinde
+kazanıyor.** Kayıp küçük ama gürültü değil. Rapora bu kolon eklendi.
+
+Karşılaştırıcı olarak B1 seçildi, B1–B3'ün en iyisi değil: sayıları
+gördükten sonra kazanan tabanı seçmek, tabanı herhangi bir tek tabanın
+gerçekten olduğundan düşük gösterir. (Pratikte fark etmiyor — B1 on üç
+rejimin on üçünde de en iyi taban.)
+
+### Asıl bulgu: R3 kaybı sıralamadan değil, seviyeden
+
+RMSE ayrıştırması (kâhin düzeltmeleriyle; ikisi de değerlendirme
+kümesinin kendi istatistiklerini kullanıyor, yani teşhis, model değil):
+
+| R3 | ham | ortalaması kaydırılmış | doğrusal kalibre | kayma | eğim |
+| --- | --- | --- | --- | --- | --- |
+| B1 (sabit) | 1,309 | 1,303 | 1,303 | −0,063 | — |
+| B2 (yalnız ligand) | 1,317 | 1,314 | 1,281 | +0,013 | 0,458 |
+| B3 (yalnız protein) | 1,583 | 1,544 | **1,300** | +0,278 | **0,050** |
+| **M0** | 1,331 | **1,285** | **1,272** | **+0,328** | 0,654 |
+
+**M0 görülmemiş hedeflerin bağlanma gücünü sistematik olarak 0,33 log
+birim eksik tahmin ediyor.** Yalnızca ortalaması düzeltildiğinde 1,285'e
+iniyor ve B1'in 1,303'ünü geçiyor; doğrusal kalibrasyonla 1,272, dört
+modelin en iyisi. Eğim 0,654 — tahminler aynı zamanda fazla sıkışık.
+**Ham RMSE kaybının tamamı bu kaymadan geliyor, sıralamadan değil.**
+
+Bu, B3'ün çöküşünden **nitel olarak farklı** bir başarısızlık. B3'ün
+kâhin eğimi 0,050: en iyi doğrusal düzeltme bile B3'ün tahminlerini
+neredeyse düz bir çizgiye indiriyor ve kalan hata (1,300) B1'in sabit
+tahmininden (1,303) ayırt edilemiyor. B3'te kurtarılacak bir şey yok;
+M0'da var. Bu, K59'un Pearson 0,026 gözleminden daha güçlü bir ifade:
+kâhin yardımıyla bile B3'ten bir şey çıkmıyor.
+
+**Ürün açısından önemi:** çıktı sıralı bir liste. Seviyeyi kaçırmak
+atlatılabilir (kalibrasyon katmanının işi), sıralamayı kaçırmak
+atlatılamaz. Yani M0 ham RMSE'de sabit tahminin gerisinde olmasına
+rağmen bir geri getirme (retrieval) aracı olarak işe yarar olabilir —
+ve B3 olamaz. **Uyarı:** kayma kâhinden geliyor, bir çözüm değil;
+kurulabilir bir model bu sayıyı bilmez. Söylediği şey, sorunun ele
+alınabilir bir alan kayması olduğu.
+
+### Bulunup düzeltilen iki kod hatası
+
+**1. Kısmi koşu sonuç tablosunu yok ediyordu.** Hem `07_baselines.py`
+hem `08_m0.py` düz bir `to_parquet` ile bitiyordu, yani
+`--regimes R3` ile koşmak dokunulmayan 60 satırı siliyordu — ve kısmi
+koşu, bir ölçüm sonradan eklendiğinde yapılacak şeyin tam olarak
+kendisi. `dti.runs.merge_runs` kimlik anahtarları üzerinden birleştiriyor:
+yeni satırlar eşleşenleri değiştiriyor, geri kalanı kalıyor, yalnızca
+bir tarafta olan kolonlar NaN ile hayatta kalıyor. Altı test, en
+önemlisi dokunulmayan rejimlerin hayatta kaldığı.
+
+**2. Sabit tahmin ediciye uydurma bir kalibrasyon eğimi atanıyordu.**
+`rmse_variants`, doğrusal uydurmayı `np.std(y_pred) > 0` ile koruyordu.
+Ama **43.148 birebir aynı float64 değerin `np.std`'si 0 değil,
+1,8e-15** — çıkardığı ortalama yuvarlanmış bir toplam. R3'te B1'in her
+tahmini aynı genel ortalama (hedeflerin %100'ü görülmemiş, hepsi geri
+düşüyor), yani `polyfit` saf yuvarlama gürültüsüne doğru uydurdu ve
+tezin tablosuna **0,508 eğim** yazdı. `np.ptp` hiçbir şey çıkarmadığı
+için aynı değerlerde tam olarak sıfır veriyor; koruma ona çevrildi,
+üstüne göreli bir taban eklendi. Hatayı yeniden üreten bir test
+eklendi (43.148 elemanlı sabit dizi, `assert np.std(y_pred) > 0`
+satırıyla birlikte — tuzağın kendisi testte duruyor).
+
+### Tasarım değişikliği: teşhis her zaman hesaplanıyor, raporda süzülüyor
+
+RMSE varyantları eskiden rejim adına göre açılıyordu
+(`regime.startswith("R4")`). Yanlış koşul: ayrıştırmanın bir şey
+söylemesi için **değerlendirme kümesinde eğitimde görülmemiş hedef
+olması** gerekiyor. R4'ün doğrulama kümesi bilinçli olarak eğitim
+ailelerinden geliyor, yani oradaki varyantlar kayma ~0 ve eğim ~1,15
+ölçüyordu: raporda 30 satır gürültü. Buna karşılık R3 — teşhisin asıl
+gerekli olduğu yer — kapalıydı.
+
+Varyantlar bir `polyfit` kadar pahalı, o yüzden artık **her zaman
+hesaplanıp saklanıyorlar**, ve neyin raporlanacağına rapor zamanında
+karar veriliyor: `regimes_with_unseen_targets`, B1'in zaten kaydettiği
+`b1_fallback_share > 0` üzerinden okuyor. Böylece bir sunum kararı asla
+yeniden eğitime mal olmuyor — ki olsaydı bu teşhis 90 dakikaya
+bakıyordu. Aynı süzgeç, aile dışı test kümesi açıldığında R4 satırlarını
+kendiliğinden geçirecek.
+
+### M1 için ne demek
+
+M1'in sınavı R3, ve **oradaki tek doğru ölçüt ham RMSE değil.** M0'ın
+gösterdiği şey, ham RMSE'nin iki farklı başarısızlığı (B3'ün sıralama
+yokluğu ile M0'ın seviye kayması) aynı rakamla cezalandırdığı. 12 Aralık
+kapısı bu yüzden şöyle okunmalı: M1, R3'te B1'i **ayrıştırılmış**
+ölçütlerde geçiyor mu, ve sıralama ölçütlerinde (Pearson/Spearman,
+sonra D6'/Recall@1%) M0'ın 0,183'ünün üstüne çıkıyor mu.
+
+**Nerede / Where:** `src/dti/classical.py`, `src/dti/runs.py`,
+`tests/test_classical.py` (11 test), `tests/test_runs.py` (6 test),
+`tests/test_metrics.py` (+2 test), `scripts/08_m0.py`,
+`reports/tables/10_m0.md`, `data/interim/m0_runs.parquet`
+
+
 ## Açık sorular / Open questions
 
 - **Tez formatı.** Bölümün zorunlu şablonu henüz verilmedi. Geldiğinde K5

@@ -99,6 +99,22 @@ sabit olduğu anlamına gelir (B1, görülmemiş hedef) — hata değil.
 | R4b_protease | B2 | 1.180 ± 0.006 | 0.963 ± 0.005 | 0.340 ± 0.006 | 0.322 ± 0.006 | — |
 | R4b_protease | B3 | 1.146 ± 0.005 | 0.928 ± 0.004 | 0.407 ± 0.002 | 0.373 ± 0.003 | — |
 
+## Hatanın ne kadarı seviye, ne kadarı sıralama
+
+`kaydırılmış`: tahminlerin ortalaması değerlendirme kümesinin
+ortalamasına taşınmış hâli. `kalibre`: tahminlere en iyi doğrusal
+dönüşüm uygulanmış hâli. **İkisi de kâhin** — düzeltmeyi
+değerlendirme kümesinin kendisinden alıyorlar, yani kurulabilir bir
+model değil, teşhis. Bir model sıralamayı doğru yapıp seviyeyi
+kaçırabilir; sabit tahminden kötü bir RMSE bunu ayırt etmiyor, bu
+tablo ayırt ediyor.
+
+| Rejim | Taban | ham | kaydırılmış | kalibre | kayma | eğim |
+| --- | --- | --- | --- | --- | --- | --- |
+| R3 | B1_target_mean | 1.309 | 1.303 | 1.303 | -0.063 | — |
+| R3 | B2_ligand_only | 1.317 | 1.314 | 1.281 | 0.013 | 0.458 |
+| R3 | B3_protein_only | 1.583 | 1.544 | 1.300 | 0.278 | 0.050 |
+
 ## Nasıl okunur / How to read this
 
 Bu tablonun işi tek başına bir model skoru vermek değil, **sonraki her
@@ -129,6 +145,16 @@ sabit tahmin yapan B1'in (1,309) belirgin biçimde **altında**, ve Pearson
 proteine aktarılabilir hiçbir sinyal taşımıyor. Bir regresyon modelinin
 sabit tahminden kötü olması, tahminlerin korelasyonsuz biçimde
 değişmesinden gelir: model ekstrapole ediyor ve yanlış ekstrapole ediyor.
+
+Kalibrasyon tablosu bunu kesinleştiriyor: B3'ün R3'teki kâhin eğimi
+**0,050**, yani değerlendirme kümesinin kendi istatistiklerini kullanan
+en iyi doğrusal düzeltme bile B3'ün tahminlerini neredeyse düz bir
+çizgiye indiriyor; kalan hata (**1,300**) B1'in sabit tahmininden
+(**1,303**) ayırt edilemiyor. Yani B3'ün sorunu yanlış ölçeklenmiş bir
+sıralama değil — sıralamanın kendisi yok. Bu, Pearson'dan daha güçlü
+bir ifade: kâhin yardımıyla bile kurtarılacak bir şey bulunamıyor.
+Karşılaştırma için B2'nin eğimi 0,458 ve kalibre RMSE'si 1,281 — ligand
+kolunda görülmemiş hedefe taşınan gerçek ama ölçülü bir sinyal var.
 
 **3. Ligand kolu tek başına küçümsenmeyecek kadar güçlü.** B2'nin Pearson'ı
 R1'de 0,329, R2'de 0,266, R3'te 0,159. Literatürdeki uyarı (Bai ve ark.:
