@@ -175,6 +175,7 @@ def inner_split(
     groups: np.ndarray | None,
     fraction: float,
     seed: int,
+    mode: str = "grouped",
 ) -> tuple[np.ndarray, np.ndarray]:
     """Split training rows into a fitting set and an early-stopping set.
 
@@ -183,12 +184,41 @@ def inner_split(
     has not seen. `None` means split rows at random, which is only correct for
     R1, where the outer split is random too.
 
-    Groups are shuffled and taken until the target row fraction is reached, so
-    the realised fraction is approximate -- group sizes are very uneven and
-    forcing an exact fraction would mean splitting a group across both sides,
-    which is the one thing this must not do.
+    `mode="trailing"` reads `groups` as an **ordered** key and holds out the
+    highest values rather than a random selection. That is what RT needs: its
+    validation fold is the latest years of the training period, so the
+    stopping set has to be the latest years of the fitting period -- a third
+    temporal cut, giving fit < stop < val < test. A random inner split would
+    stop the model when it stopped improving on the same period it trains on,
+    which is the error K61 found in R4, and the report's `iç−doğ` self-check
+    would show it again.
+
+    Groups are taken until the target row fraction is reached, so the realised
+    fraction is approximate -- group sizes are very uneven and forcing an exact
+    fraction would mean splitting a group across both sides, which is the one
+    thing this must not do.
     """
     rng = np.random.default_rng(seed)
+    if mode == "trailing":
+        if groups is None:
+            raise ValueError("trailing mode needs an ordered key")
+        row_keys = groups[rows]
+        keys, counts = np.unique(row_keys, return_counts=True)
+        wanted = len(rows) * fraction
+        taken, held = 0, []
+        for key, count in zip(keys[::-1], counts[::-1]):
+            if taken >= wanted:
+                break
+            held.append(key)
+            taken += int(count)
+        if not held:
+            raise ValueError("no key values held out; is the fraction zero?")
+        in_stop = np.isin(row_keys, held)
+        return rows[~in_stop], rows[in_stop]
+
+    if mode not in ("grouped", "random"):
+        raise ValueError(f"unknown inner split mode {mode!r}")
+
     if groups is None:
         shuffled = rng.permutation(rows)
         cut = max(1, int(round(len(rows) * fraction)))
@@ -331,6 +361,105 @@ def train_head(
     )
 
 
+def fit_for_split(
+    *,
+    molecule_table: np.ndarray,
+    protein_table: np.ndarray,
+    compound_index: np.ndarray,
+    target_index: np.ndarray,
+    y: "torch.Tensor",
+    compound_device: "torch.Tensor",
+    target_device: "torch.Tensor",
+    train_rows: np.ndarray,
+    groups: np.ndarray | None,
+    head: dict,
+    seed: int,
+    device: "torch.device",
+    inner_mode: str = "grouped",
+) -> tuple[TrainResult, "torch.Tensor", "torch.Tensor"]:
+    """Everything one split needs: inner split, standardisers, trained head.
+
+    Lives here rather than in `09_m1.py` because `10_diagnostics.py` has to
+    reproduce the same fitted model bit for bit before it can lie to it about
+    one side of each pair. Two copies of this orchestration would drift, and
+    the drift would show up as a diagnostic about a model that was never
+    scored.
+
+    Returns the standardised tables alongside the model, because predicting
+    needs them and they are specific to this split's statistics.
+    """
+    fit_rows, stop_rows = inner_split(
+        train_rows, groups, head["inner_val_fraction"], seed, mode=inner_mode
+    )
+
+    # Fitted on the fitting rows only, not on all of training: the standardiser
+    # is part of the model, so letting it see the early-stopping rows would
+    # bias the epoch it chooses.
+    molecule = torch.as_tensor(
+        Standardiser.fit(molecule_table, compound_index[fit_rows]).apply(
+            molecule_table
+        ),
+        device=device,
+    )
+    protein = torch.as_tensor(
+        Standardiser.fit(protein_table, target_index[fit_rows]).apply(protein_table),
+        device=device,
+    )
+
+    result = train_head(
+        molecule=molecule,
+        protein=protein,
+        compound_index=compound_device,
+        target_index=target_device,
+        y=y,
+        fit_rows=fit_rows,
+        stop_rows=stop_rows,
+        hidden_sizes=list(head["hidden_sizes"]),
+        dropout=head["dropout"],
+        lr=head["lr"],
+        weight_decay=head["weight_decay"],
+        epochs=head["epochs"],
+        patience=head["early_stopping_patience"],
+        batch_size=head["batch_size_train"],
+        seed=seed,
+        device=device,
+    )
+    return result, molecule, protein
+
+
+def predict_pairs(
+    model: FusionHead,
+    molecule: torch.Tensor,
+    protein: torch.Tensor,
+    compound_rows: np.ndarray,
+    target_rows: np.ndarray,
+    batch_size: int,
+) -> np.ndarray:
+    """Predictions for explicitly paired molecule and protein table rows.
+
+    Takes entity rows rather than dataset rows, so a caller can pair a molecule
+    with a protein the dataset never paired it with. That is what the stage-8
+    substitution tests do, and routing them through the same forward pass as
+    the real predictions is the point -- a separate code path for the swapped
+    rows could differ from the one being diagnosed.
+    """
+    if len(compound_rows) != len(target_rows):
+        raise ValueError("compound and target row arrays must be the same length")
+    device = molecule.device
+    compounds = torch.as_tensor(compound_rows, device=device, dtype=torch.long)
+    targets = torch.as_tensor(target_rows, device=device, dtype=torch.long)
+    model.eval()
+    out = np.empty(len(compound_rows), dtype=np.float64)
+    with torch.no_grad():
+        for start in range(0, len(compounds), batch_size):
+            stop = start + batch_size
+            predicted = model(
+                molecule[compounds[start:stop]], protein[targets[start:stop]]
+            )
+            out[start : start + len(predicted)] = predicted.double().cpu().numpy()
+    return out
+
+
 def predict(
     model: FusionHead,
     molecule: torch.Tensor,
@@ -341,15 +470,12 @@ def predict(
     batch_size: int,
 ) -> np.ndarray:
     """Predictions for the given dataset rows, in the order given."""
-    device = molecule.device
-    index = torch.as_tensor(rows, device=device, dtype=torch.long)
-    model.eval()
-    out = np.empty(len(rows), dtype=np.float64)
-    with torch.no_grad():
-        for start in range(0, len(index), batch_size):
-            batch = index[start : start + batch_size]
-            predicted = model(
-                molecule[compound_index[batch]], protein[target_index[batch]]
-            )
-            out[start : start + len(batch)] = predicted.double().cpu().numpy()
-    return out
+    index = torch.as_tensor(rows, device=molecule.device, dtype=torch.long)
+    return predict_pairs(
+        model,
+        molecule,
+        protein,
+        compound_index[index].cpu().numpy(),
+        target_index[index].cpu().numpy(),
+        batch_size,
+    )

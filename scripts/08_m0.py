@@ -39,7 +39,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from dti.classical import assemble_rows, fit_gbm, protein_features  # noqa: E402
+from dti.classical import build_design_matrix, fit_gbm  # noqa: E402
 from dti.config import REPO_ROOT, load_config  # noqa: E402
 from dti.metrics import aggregate_seeds, evaluate  # noqa: E402
 from dti.runs import (  # noqa: E402
@@ -49,40 +49,6 @@ from dti.runs import (  # noqa: E402
     regimes_with_unseen_targets,
     merge_runs,
 )
-
-def build_design_matrix(config, data: pd.DataFrame):
-    """One sparse row per measurement, built once for the whole dataset.
-
-    Rebuilt per split would dominate the runtime; CSR row slicing is cheap, so
-    the matrix is assembled once and sliced 65 times.
-    """
-    interim = config.path("interim")
-    settings = config["models"]["m0_classical"]
-
-    fingerprints = np.load(interim / "fingerprints.npy")
-    # The same fingerprint file the R2/R4b splits were built from: reusing it
-    # means the features and the splits cannot drift apart.
-    molecule_pos = {
-        s: i for i, s in enumerate(sorted(data["canonical_smiles"].unique()))
-    }
-    if len(molecule_pos) != len(fingerprints):
-        raise SystemExit(
-            f"fingerprints.npy has {len(fingerprints)} rows but the dataset has "
-            f"{len(molecule_pos)} distinct molecules; re-run 05_build_splits.py"
-        )
-
-    targets = data.drop_duplicates("tid").sort_values("tid")
-    protein = protein_features(
-        targets["domain_sequence"].tolist(), settings["kmer_k"]
-    )
-    target_pos = {int(t): i for i, t in enumerate(targets["tid"])}
-
-    compound_index = data["canonical_smiles"].map(molecule_pos).to_numpy(np.int64)
-    target_index = data["tid"].map(target_pos).to_numpy(np.int64)
-
-    X = assemble_rows(fingerprints, protein, compound_index, target_index)
-    return X, protein.shape[1], fingerprints.shape[1]
-
 
 def write_report(runs: pd.DataFrame, baselines: pd.DataFrame | None, config) -> Path:
     settings = config["models"]["m0_classical"]
@@ -285,7 +251,12 @@ def main() -> int:
 
     print("Building the design matrix")
     started = time.perf_counter()
-    X, n_protein, n_molecule = build_design_matrix(config, data)
+    design = build_design_matrix(config, data)
+    X, n_protein, n_molecule = (
+        design.X,
+        design.protein.shape[1],
+        design.fingerprints.shape[1],
+    )
     print(
         f"  {X.shape[0]:,} x {X.shape[1]:,}  ({n_molecule:,} molecule + "
         f"{n_protein:,} protein)  nnz {X.nnz / 1e6:.0f}M  "

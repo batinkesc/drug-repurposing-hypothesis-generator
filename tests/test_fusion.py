@@ -297,3 +297,34 @@ def test_a_table_row_no_training_row_uses_is_ignored():
     fitted = Standardiser.fit(table, np.array([0, 1, 1]))
     assert fitted.mean == pytest.approx([7.0 / 3.0])
     assert np.isfinite(fitted.std).all()
+
+
+def test_trailing_mode_holds_out_the_highest_key_values():
+    """RT's rule. A random inner split would stop the model on the same period
+    it trains on -- the K61 error, repeated."""
+    rows = np.arange(100)
+    year = np.repeat(np.arange(2010, 2020), 10)
+    fit, stop = inner_split(rows, year, 0.2, seed=0, mode="trailing")
+    assert set(year[stop]) == {2018, 2019}
+    assert year[fit].max() < year[stop].min()
+
+
+def test_trailing_mode_is_not_affected_by_the_seed():
+    """There is nothing random about taking the latest years."""
+    rows = np.arange(50)
+    year = np.repeat(np.arange(2015, 2020), 10)
+    first = inner_split(rows, year, 0.2, seed=1, mode="trailing")
+    second = inner_split(rows, year, 0.2, seed=99, mode="trailing")
+    assert first[1].tolist() == second[1].tolist()
+
+
+def test_trailing_mode_needs_a_key():
+    with pytest.raises(ValueError, match="ordered key"):
+        inner_split(np.arange(10), None, 0.2, seed=0, mode="trailing")
+
+
+def test_an_unknown_inner_split_mode_is_refused():
+    """Rather than silently falling back to a random split, which is the one
+    failure mode that would quietly undo the regime's design."""
+    with pytest.raises(ValueError, match="unknown inner split mode"):
+        inner_split(np.arange(10), np.zeros(10, dtype=int), 0.2, 0, mode="temporal")

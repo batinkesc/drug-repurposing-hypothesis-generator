@@ -248,6 +248,44 @@ splits:
     # the threshold is not chosen after seeing the data.
     r4b_min_test_records: 200
 
+  # RT -- the temporal split. The field is the document's publication year, so
+  # the criterion is named "first public reporting", never "date of first
+  # measurement": ChEMBL gives the year of the document a record is attached
+  # to, not the year the experiment was run.
+  rt_temporal:
+    # FIXED BEFORE COMPUTING ANY COUNT ON THIS DATASET. Chosen from a property
+    # of the release rather than of our subset: ChEMBL 37's `docs.year` runs
+    # 1974-2025, so a 2021 cutoff leaves a four-year test window (2022-2025).
+    # A one-year window would make the result depend on a single year's
+    # publication mix; four years span several.
+    #
+    # It will NOT be revised after seeing how many pairs survive. If too few
+    # survive, the finding is "RT is underpowered" and is reported as such --
+    # moving the cutoff until the count looks good is exactly the manoeuvre
+    # E3/K31 exists to forbid.
+    cutoff_year: 2021
+    # K42's mandatory leakage control. A pair first reported in 2019 and
+    # re-measured in 2023 is NOT a new interaction for the model to find; it
+    # is a value it has already seen. Such pairs leave the test universe
+    # entirely, and both counts are a primary reported result.
+    exclude_pairs_first_reported_before_cutoff: true
+    report_n_pairs_removed: true
+    # Records whose document has no year: training side, never the test
+    # universe. Fixed in advance; counted in the drop table.
+    missing_year_goes_to: "train"
+    # Validation mirrors the regime's own mechanism -- a second temporal cut
+    # inside the training period, so the ordering is train < val < test. A
+    # random validation fold would have been drawn from the whole training
+    # period and would not have measured anything temporal.
+    val_fraction_of_train: 0.15
+    # The split itself is deterministic: there is no randomness to reseed. The
+    # seed files are identical and exist so the five model seeds still vary the
+    # MODEL's own randomness, which is what the error bars then describe. This
+    # must be stated wherever RT is reported, because elsewhere in this project
+    # the spread across seeds describes the split.
+    n_seed_copies: 5
+    deterministic_split: true
+
 leakage_audit:
   # Reported for every regime. No score is interpretable without these.
   report_identical_molecules: true
@@ -374,6 +412,12 @@ models:
         # set should be grouped. That is a separate decision, to be written
         # down before the test set is opened and not inferred from here.
         R4: "random"
+        # RT's validation fold is the latest years of the training period, so
+        # the stopping set is the latest years of the FITTING period: a third
+        # temporal cut, giving fit < stop < val < test. "random" here would
+        # stop the model on the same period it trains on -- the exact error
+        # K61 found in R4.
+        RT: "temporal"
 
   m2_partial_finetune:
     unfreeze_chem_last_n_layers: 2

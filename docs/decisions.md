@@ -1436,6 +1436,120 @@ tahmin başka bir molekülün vektörünü kullanır ve hiçbir şey çökmez.
 `data/interim/m1_runs_superseded_r4_target_inner.parquet`
 
 
+---
+
+## K62 — Teşhisler: iki model de görülen hedefi okuyor, görülmemişte M1 yalnız *aileyi* okuyor
+
+**Ne yapıldı:** D3 (aile içi karıştırma), onun ölçeği olan küresel protein
+ikamesi, tasarımın zorunlu **duman testi** (molekül ikamesi) ve D5 (hedef ön
+yanlılığı), M0 ve M1 üzerinde **R1 ve R3**'te, beş tohumda. 19 dakika.
+
+**Yalnız R1 ve R3, ve bu kasıtlı.** R1'de bütün hedefler eğitimde görülmüş ve
+yalnız protein tabanı hedef ortalamasına denk çıkmıştı (K59), yani aile düzeyi
+ya da ön yanlılık kısayolu buraya saklanırdı. R3'te hedefler görülmemiş. R2
+molekül eksenini, R4'ün doğrulaması aile içini değiştiriyor — aynı maliyeti
+tekrar eder, hiçbirini cevaplamazlar.
+
+### Yeniden fit zorunluluğu
+
+`08_m0.py` ve `09_m1.py` ağırlık kaydetmiyor, yani teşhis script'i modelleri
+yeniden fit ediyor. Bu yüzden `build_design_matrix` ve `fit_for_split`
+kütüphaneye taşındı: iki ayrı orkestrasyon kopyası zamanla kayar ve kayma,
+**hiç puanlanmamış bir model hakkında teşhis** olarak görünür — teşhis
+olmamasından kötü, çünkü aynı derecede inandırıcı görünür.
+
+Script yeniden fit'in kaydedilmiş RMSE'yi yeniden üretmesini şart koşuyor
+(tolerans 1e-4) ve üretmezse duruyor. Yirmi yeniden fit'in yirmisinde fark
+**0,00e+00**.
+
+### İkame kuralları (ikisi de sonucun anlamı için gerekli)
+
+**İkame asla aslını döndürmüyor.** Her satırın varlığı, havuzunda `offset`
+kadar ileri duran varlıkla değiştiriliyor; `offset` 1..n−1 arasından düzgün
+çekiliyor. Reddetme örneklemesi bunu yalnız beklenen değerde sağlar.
+
+**Havuz, değerlendirme katmanının içinde kalıyor.** R3'te değerlendirme
+katmanında eğitimde görülmemiş 87 hedef var, diğer 478'i eğitimde görülmüş.
+Yerine 565'in içinden çekilse bazen **ezberlenmiş** bir hedef konurdu ve hata
+model proteinin değiştiğini fark ettiği için değil, öğrendiği bir profili
+kendinden emin biçimde tahmin ettiği için yükselirdi. İki protein ikamesi de
+aynı evrenden çekiyor ve yalnız genişlikleriyle farklılaşıyor.
+
+Ailesinde tek başına olan hedeflerin satırları **düşürülüyor**, ikamesiz
+bırakılmıyor: ikamesiz bırakmak ölçülen etkiyi sıfıra doğru seyreltirdi, yani
+modeli aklayan yöne.
+
+### Sonuçlar — D3 ve duman testi (RMSE artışı)
+
+| Model | Rejim | protein, aile içi | protein, küresel | molekül, küresel |
+| --- | --- | --- | --- | --- |
+| M0 | R1 | +0,424 ± 0,004 | +0,450 ± 0,005 | +0,440 ± 0,003 |
+| M0 | R3 | **+0,008 ± 0,017** | **+0,014 ± 0,018** | +0,058 ± 0,048 |
+| M1 | R1 | +0,532 ± 0,009 | +0,580 ± 0,016 | +0,557 ± 0,010 |
+| M1 | R3 | **+0,031 ± 0,047** | **+0,125 ± 0,093** | +0,115 ± 0,049 |
+
+**1. Görülen hedefte iki model de *hangi* proteini okuyor.** R1'de aile içi
+ikame, küresel ikamenin %94'ü (M0) ve %92'si (M1) kadarına mal oluyor.
+Öğrenilen şey aile imzası değil, hedefe özgü bilgi. **D3 geçiyor.**
+
+Bu, K59'un olası bir yanlış okumasını düzeltiyor: R1'de B3 ≈ B1 çıkması
+"protein temsili işe yaramıyor" demek değil — 565 farklı girdi üzerine kurulan
+bir ridge'in geri kurabileceği şey hedef ortalamasından ibaret. Tam model
+proteini gerçekten okuyor.
+
+**2. Görülmemiş hedefte M0'ın protein kolu ölü.** Aile içi +0,008, küresel
++0,014; ikisi de tohum yayılımının içinde. Görülmemiş bir hedefi başka
+herhangi bir görülmemiş hedefle değiştirmek M0'ın tahminini değiştirmiyor:
+orada **yalnız molekül modeli**.
+
+**3. M1 aile çözünürlüğünü koruyor, hedef çözünürlüğünü değil.** R3'te aile
+içi +0,031, küresel +0,125 — dört kat fark. **ESM-2 gömmesi görülmemiş bir
+hedefe aile kimliğini taşıyor, hedef kimliğini taşımıyor.** Tasarım
+belgesinin D3 için yazdığı cümlenin birebir karşılığı.
+
+Bu, K61'deki iki sayıyı birden açıklıyor: M1'in R3 Pearson'ı 0,223 ise o
+korelasyon **aile düzeyinde**, ve kâhin kayması +0,48 ise model görülmemiş
+hedefi kendi ailesinin ortalama seviyesine koyuyor. Bir geri getirme aracı
+için bunun anlamı, "doğru aileyi öneriyor" — "doğru hedefi" değil.
+
+### Sonuçlar — D5 (hedef ön yanlılığı)
+
+`hedefler arası pay`: varyansın ne kadarı hedefler *arasında* (hedef içinde
+değil). Tahminlerin hedef sınıf-içi korelasyonu; 1,0 demek tahminin yalnızca
+hedefin fonksiyonu olduğu. Mutlak sayı tek başına bir şey söylemiyor çünkü bu
+yapının bir kısmı gerçek — o yüzden aynı hesap gerçek değerler üzerinde de
+yapılıyor.
+
+| Model | Rejim | tahmin | gerçek | oran | hedef içi SS (tahmin) | (gerçek) |
+| --- | --- | --- | --- | --- | --- | --- |
+| M0 | R1 | 0,405 | 0,179 | 2,26 | 0,637 | 1,157 |
+| M0 | R3 | 0,300 | 0,225 | 1,33 | 0,297 | 1,144 |
+| M1 | R1 | 0,332 | 0,179 | 1,86 | 0,750 | 1,157 |
+| M1 | R3 | **0,516** | 0,225 | **2,29** | 0,506 | 1,144 |
+
+pChEMBL varyansının yalnız %18'i (R1) / %23'ü (R3) hedefler arasında; geri
+kalanı hedef içinde, yani **hangi molekül** olduğunda. İki model de hedefi
+fazla ağırlıklandırıyor ve en kötüsü M1, R3'te: tahmin varyansının yarısından
+fazlası hedef kimliğiyle açıklanıyor, gerçekte dörtte birinden azı öyleyken;
+hedef içi yayılım 0,506'ya sıkışıyor, gerçek 1,144.
+
+D3 ile birlikte tek cümle: **M1 görülmemiş bir hedefe ailesinin seviyesini
+atıyor ve o hedef içinde molekülden moleküle neredeyse değişmiyor.**
+
+### Duman testi geçiyor, ama görülmemiş hedefte kıl payı
+
+Molekülü değiştirmek R1'de +0,440 (M0) ve +0,557 (M1) — yüksek sesle geçiyor.
+R3'te yalnız +0,058 ve +0,115: görülmemiş bir hedefte modelin çıktısı hangi
+molekül olduğuna da neredeyse bağlı değil. **Yorum sınırı (K52):** ölçümün
+yokluğu bağlanmamanın kanıtı değil, o yüzden bu bir duman testi — özgüllüğü
+kanıtlayamaz, yalnız yüksek sesle başarısız olabilir. Başarısız olmuyor ama o
+eşiğe yaklaşıyor.
+
+**Nerede / Where:** `src/dti/diagnostics.py`, `tests/test_diagnostics.py`
+(18 test), `scripts/10_diagnostics.py`, `reports/tables/12_diagnostics.md`,
+`data/interim/diagnostic_runs.parquet`
+
+
 ## Açık sorular / Open questions
 
 - **Tez formatı.** Bölümün zorunlu şablonu henüz verilmedi. Geldiğinde K5

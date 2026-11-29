@@ -98,6 +98,9 @@ sabit olduğu anlamına gelir (B1, görülmemiş hedef) — hata değil.
 | R4b_protease | B1 | 1.144 ± 0.005 | 0.925 ± 0.005 | 0.410 ± 0.002 | 0.376 ± 0.003 | %0 |
 | R4b_protease | B2 | 1.180 ± 0.006 | 0.963 ± 0.005 | 0.340 ± 0.006 | 0.322 ± 0.006 | — |
 | R4b_protease | B3 | 1.146 ± 0.005 | 0.928 ± 0.004 | 0.407 ± 0.002 | 0.373 ± 0.003 | — |
+| RT | B1 | 1.258 | 1.017 | 0.231 | 0.206 | %1 |
+| RT | B2 | 1.242 | 1.015 | 0.251 | 0.242 | — |
+| RT | B3 | 1.242 | 1.007 | 0.239 | 0.209 ± 0.000 | — |
 
 ## Hatanın ne kadarı seviye, ne kadarı sıralama
 
@@ -123,6 +126,9 @@ satırları kendiliğinden görünecek.
 | R3 | B1_target_mean | 1.309 | 1.303 | 1.303 | -0.063 | — |
 | R3 | B2_ligand_only | 1.317 | 1.314 | 1.281 | 0.013 | 0.458 |
 | R3 | B3_protein_only | 1.583 | 1.544 | 1.300 | 0.278 | 0.050 |
+| RT | B1_target_mean | 1.258 | 1.257 | 1.224 | -0.046 | 0.506 |
+| RT | B2_ligand_only | 1.242 | 1.227 | 1.218 | -0.192 | 0.676 |
+| RT | B3_protein_only | 1.242 | 1.240 | 1.222 | -0.068 | 0.587 |
 
 ## Nasıl okunur / How to read this
 

@@ -26,6 +26,7 @@ columns, so the dense form would be 11 GB while the sparse form is under
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from itertools import product
 
 import numpy as np
@@ -150,3 +151,59 @@ def fit_gbm(
     model = lgb.LGBMRegressor(random_state=seed, **params)
     model.fit(X_train, y_train)
     return model
+
+
+@dataclass(frozen=True)
+class DesignMatrix:
+    """M0's assembled rows plus the pieces they were assembled from.
+
+    The pieces are kept because the stage-8 substitution tests have to
+    reassemble a handful of rows against a *different* target, and rebuilding
+    them from the same `fingerprints` and `protein` arrays is the only way to
+    be sure the swapped rows are built exactly like the real ones.
+    """
+
+    X: "sparse.csr_matrix"
+    fingerprints: np.ndarray
+    protein: "sparse.csr_matrix"
+    compound_index: np.ndarray
+    target_index: np.ndarray
+
+
+def build_design_matrix(config, data) -> DesignMatrix:
+    """One sparse row per measurement, built once for the whole dataset.
+
+    Rebuilt per split would dominate the runtime; CSR row slicing is cheap, so
+    the matrix is assembled once and sliced 65 times.
+    """
+    interim = config.path("interim")
+    settings = config["models"]["m0_classical"]
+
+    fingerprints = np.load(interim / "fingerprints.npy")
+    # The same fingerprint file the R2/R4b splits were built from: reusing it
+    # means the features and the splits cannot drift apart.
+    molecule_pos = {
+        s: i for i, s in enumerate(sorted(data["canonical_smiles"].unique()))
+    }
+    if len(molecule_pos) != len(fingerprints):
+        raise ValueError(
+            f"fingerprints.npy has {len(fingerprints)} rows but the dataset has "
+            f"{len(molecule_pos)} distinct molecules; re-run 05_build_splits.py"
+        )
+
+    targets = data.drop_duplicates("tid").sort_values("tid")
+    protein = protein_features(
+        targets["domain_sequence"].tolist(), settings["kmer_k"]
+    )
+    target_pos = {int(t): i for i, t in enumerate(targets["tid"])}
+
+    compound_index = data["canonical_smiles"].map(molecule_pos).to_numpy(np.int64)
+    target_index = data["tid"].map(target_pos).to_numpy(np.int64)
+
+    return DesignMatrix(
+        X=assemble_rows(fingerprints, protein, compound_index, target_index),
+        fingerprints=fingerprints,
+        protein=protein,
+        compound_index=compound_index,
+        target_index=target_index,
+    )

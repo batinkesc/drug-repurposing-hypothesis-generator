@@ -39,12 +39,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from dti.config import REPO_ROOT, load_config  # noqa: E402
 from dti.embeddings import load_tables  # noqa: E402
-from dti.fusion import (  # noqa: E402
-    Standardiser,
-    inner_split,
-    predict,
-    train_head,
-)
+from dti.fusion import fit_for_split, predict  # noqa: E402
 from dti.metrics import aggregate_seeds, evaluate  # noqa: E402
 from dti.runs import (  # noqa: E402
     calibration_section,
@@ -82,10 +77,13 @@ def load_row_groups(config, compound_index: np.ndarray, target_index: np.ndarray
     interim = config.path("interim")
     compound_clusters = np.load(interim / "compound_clusters.npy")
     target_clusters = np.load(interim / "target_clusters.npy")
+    years_path = interim / "rt_row_years.npy"
     return {
         "compound": compound_clusters[compound_index],
         "target": target_clusters[target_index],
         "random": None,
+        # RT only, and absent until 11_rt_split.py has run.
+        "temporal": np.load(years_path) if years_path.exists() else None,
     }
 
 
@@ -471,43 +469,26 @@ def main() -> int:
             continue
 
         grouping = grouping_for(regime, head["inner_grouping"])
-        fit_rows, stop_rows = inner_split(
-            train_rows, groups[grouping], head["inner_val_fraction"], seed
-        )
-
-        # Fitted on the fitting rows only, not on all of training: the
-        # standardiser is part of the model, so letting it see the
-        # early-stopping rows would bias the epoch it chooses.
-        molecule = torch.as_tensor(
-            Standardiser.fit(molecule_table, compound_index[fit_rows]).apply(
-                molecule_table
-            ),
-            device=device,
-        )
-        protein = torch.as_tensor(
-            Standardiser.fit(protein_table, target_index[fit_rows]).apply(
-                protein_table
-            ),
-            device=device,
-        )
-
-        result = train_head(
-            molecule=molecule,
-            protein=protein,
-            compound_index=compound_device,
-            target_index=target_device,
+        if grouping == "temporal" and groups["temporal"] is None:
+            raise SystemExit(
+                f"{regime} needs a temporal inner split but "
+                "data/interim/rt_row_years.npy is missing; run "
+                "scripts/11_rt_split.py first"
+            )
+        result, molecule, protein = fit_for_split(
+            molecule_table=molecule_table,
+            protein_table=protein_table,
+            compound_index=compound_index,
+            target_index=target_index,
             y=y_device,
-            fit_rows=fit_rows,
-            stop_rows=stop_rows,
-            hidden_sizes=list(head["hidden_sizes"]),
-            dropout=head["dropout"],
-            lr=head["lr"],
-            weight_decay=head["weight_decay"],
-            epochs=head["epochs"],
-            patience=head["early_stopping_patience"],
-            batch_size=head["batch_size_train"],
+            compound_device=compound_device,
+            target_device=target_device,
+            train_rows=train_rows,
+            groups=groups[grouping],
+            head=head,
             seed=seed,
             device=device,
+            inner_mode="trailing" if grouping == "temporal" else "grouped",
         )
         predicted = predict(
             result.model,
