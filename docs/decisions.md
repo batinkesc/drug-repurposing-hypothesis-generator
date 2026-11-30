@@ -2051,6 +2051,238 @@ Ayrıca config'de `evaluation.retrieval` hâlâ `enrichment_top1pct` ve
 `data/interim/target_reliability.parquet`
 
 
+## K66 — RT doğrulamada kalıyor: alan sınırları ChEMBL 37'den okunmaya devam ediyor
+
+**Karar:** K63'ün üç yolundan **(a)**. RT'nin zamansal sonucu doğrulama
+katmanında kalır, kilitli testten bir zamansal sayı üretilmez, D6′-RT kipi
+düşmüş sayılır ve üçü de tezde sınırlılık olarak yazılır. Bağlanma alanı
+sınırları UniProt/InterPro'dan yeniden türetilmez.
+
+### Neden (b) değil
+
+İlk önerim (b) idi. Değişen şey veri değil, kararın değeri. (b) yolunun
+satın aldığı şey RT'nin kilitli testten bir sayı üretmesi ve D6′-RT'nin geri
+gelmesi; bedeli 2. aşamadan yeniden koşmak. 12 Aralık kapısı **cevaplandı**
+(K61: hayır), yani RT'nin test sayısı artık hiçbir kararı değiştirmiyor —
+bir tabloya satır ekliyor. Buna karşılık 9. aşamanın ölçülmüş iş yükü 16–18
+çalışma günü ve jüri tarihi henüz belli değil. Yeniden koşunun kendisi
+ucuz olsa bile, arkasından gelen her tablonun, her raporun ve güven
+katmanının yeniden üretilmesi gerekir.
+
+**Kaybedilen şeyin ne olmadığı önemli.** K63 bunu zaten ölçmüştü: eksik olan
+ChEMBL'in alan *tablosunun* güncelliği, alan temsilinin kendisi değil. En az
+209.020 kayıt diğer bütün süzgeçleri geçip yalnızca alan gereksinimi yüzünden
+düşüyor, çünkü `predicted_binding_domains` en yeni kayıtlar için
+üretilmiyor. Yani K15'in temsil kararı (ölçümle alınmıştı) ayakta; düşen şey
+o temsilin en yeni kayıtlara uygulanabilirliği.
+
+**Tezde nasıl yazılır.** RT'nin doğrulaması sağlam ve raporlanabilir: 51.813
+satır, 1976–2016 → 2017–2021, M0 1,101. Eksik olan tek şey aynı kesimin
+kilitli test katmanında tekrarlanması. Bu, "zamansal genelleme ölçülmedi"
+değil, "zamansal genelleme doğrulama katmanında ölçüldü, kilitli testte
+ölçülemedi ve sebebi bir kaynak veri sınırı" olarak yazılır. Sebep
+raporlanabilir olduğu için sınırlılık savunulabilir.
+
+**Gelecek iş olarak kalıyor:** alan sınırlarını UniProt/InterPro'dan türetmek
+(yol b). `human_targets.fasta` diskte, yani işin girdisi hazır; yapılmayan
+şey hesap değil, karar.
+
+**Nerede / Where:** bu kayıt; `reports/tables/13_rt_split.md` (doğrulama
+sayıları), K15 (temsil kararı), K50 (D6′-RT sırası), K63 (üç yol)
+
+
+---
+
+## K67 — Ürünün vaadi tek cümleye sabitlendi: geri getirme ve önceliklendirme, keşif değil
+
+**Karar:** Ürünün vaadi şudur ve tezde, arayüzde, posterde bu biçimde geçer:
+
+> **Kanıt destekli ilaç–hedef ilişkisi geri getirme ve hipotez
+> önceliklendirme aracı.**
+
+"İlaç yeniden konumlandırma hipotezi üreteci" ifadesi kullanılmaz.
+
+### Bu yeni bir plan değil, yazılı yedek planın adlandırılması
+
+Tasarım belgesi bu durumu önceden yazmıştı (`00_proje_tasarimi_v2_urun.md`,
+"4. sinyalin stratejik değeri"): modelin zayıf çıkması halinde "geriye bir
+erişim/arama aracı kalır, kullanıcı modele güvenmek zorunda kalmadan en
+yakın ölçülmüş analogları görür." K61 o durumu ölçtü. Dolayısıyla K67 yeni
+bir yön değil, yazılı yedeğin devreye alınması.
+
+**Bir dürüstlük notu:** yukarıdaki cümlenin kendisi tasarım belgesinde
+*yazılı değil*. Orada yazılı olan "erişim/arama aracı". Yani devreye alınan
+şey yazılı plandır, cümle ise bu kararda ilk kez kuruluyor. Tezde "bu kararı
+sonradan vermedim, baştan yazılıydı" denecekse, yazılı olanın bu olduğu
+doğru aktarılmak zorunda.
+
+### Vaadin arkasındaki ölçüm
+
+Yedek plan bir geri çekilme değil, çünkü arkasında sayı var (K64): D6′'da
+Recall@%1'de M0 rastgele beklentinin **6,5 katı**, M1 **5,4 katı**;
+NDCG@20'de 4,9× ve 4,1×. Sıralama ekseninde ürün iş yapıyor. Geri çekilme
+olan şey transfer iddiasıydı ve o iddia K61'de ölçülerek bırakıldı.
+
+### Vaadin sınırı da aynı cümlede
+
+İddia **geri bulma**, keşif değil. Sınırlar sayfasındaki cümle birebir
+korunur: *"Bir ilacın bilinen hedefini geri bulmak, o ilacın yeni bir
+hastalıkta işe yarayacağını göstermez."* Bu cümle tasarım belgesinde, tezin
+girişinde ve arayüzde aynı biçimde geçer.
+
+**Nerede / Where:** bu kayıt; `00_proje_tasarimi_v2_urun.md` ("4. sinyalin
+stratejik değeri"), K61 (kapının cevabı), K64 (geri getirme sayıları), K52
+("zenginleşme" yasağı)
+
+
+---
+
+## K68 — R4'ün test katmanı için iç durdurma kümesi: aile dışı, ve M0 aynı kümede yeniden fit edilir
+
+**Karar, kilitli test açılmadan önce yazıldı.** R4'ün **test** katmanı
+puanlanırken M1'in erken durdurma kümesi **aile düzeyinde** gruplanır:
+eğitim ailelerinden biri bütünüyle durdurma kümesine ayrılır. Aynı fit
+kümesi üzerinde **M0 da yeniden fit edilir**, yani iki model aynı veriyi
+görür.
+
+| Parametre | Değer |
+| --- | --- |
+| Gruplama anahtarı | `family` (satır düzeyinde aile etiketi) |
+| Mod | `inner_split(mode="grouped")`, `groups = family` |
+| Kat sayısı | **1** iç bölme (k-katlı değil) |
+| Durdurma ailesinin seçimi | `default_rng(seed)` ile eğitim ailelerinden biri |
+| Tohum | bölmenin tohumu, 0–4 |
+| M0 | aynı fit kümesinde yeniden fit, 600 ağaç sabit |
+
+### Neden `random` değil
+
+Config'in kuralı şu: **iç bölme, puanlanan katmanın nasıl kurulduğunu
+yansıtır.** R4'ün *doğrulama* katmanı `split_r4a` içinde
+`rng.permutation(remaining)` ile, yani eğitim ailelerinden rastgele
+satırlarla kuruluyor — bu yüzden doğrulama için `random` doğru ve K61'de
+`target`'tan `random`'a çevrilmesi bir düzeltmeydi, tercih değil. R4'ün
+*test* katmanı ise **aile dışı**. Aynı kural, aynı yerden okunduğunda, test
+için `grouped` diyor. Kural değişmiyor; kuralın uygulandığı katman
+değişiyor.
+
+`random` bırakılsa, durdurma noktası görülmüş ailelerden seçilip puan
+görülmemiş ailede verilirdi: K61'in R4'te yakaladığı hatanın tam aynısı, bu
+kez ters yönde ve kilitli testte, yani bir kez.
+
+### Neden M0 da yeniden fit ediliyor
+
+`fusion.py` bu gerilimi zaten adıyla yazmıştı: aile dışı bir durdurma kümesi
+M1'i üç aileyle eğitilmiş bırakır, M0 ve taban çizgileri dörtle. Bu, M1'i
+temsille ilgisiz bir sebeple geride gösterir — ve bu proje tam bu tür
+asimetrileri ölçmek için kuruldu. Çözüm durdurma kümesinden vazgeçmek değil,
+**M0'ı aynı fit kümesinde yeniden fit etmek**: o zaman handikap ortak olur ve
+karşılaştırma eşleşmiş kalır. Bedeli ucuz, M0 bölme başına ~1,7 dakika; 5
+aile × 5 tohum = 25 ek fit, ~42 dakika.
+
+**Sonucu: R4 testinde M0'ın iki sayısı olur** — dört aileyle (doğrulama
+koşullarıyla kıyaslanabilir olan) ve üç aileyle (M1 ile eşleşmiş olan).
+İkisi de raporlanır; **eşleşmiş karşılaştırma üç aileli olandır.** Tek bir
+sayı seçip diğerini saklamak, bu projenin eşleşmiş karşılaştırma
+disiplininin tersi olurdu.
+
+### Kabul edilen sapma
+
+`inner_val_fraction: 0.1` bu kipte tutmuyor: bir aile eğitim satırlarının
+kabaca dörtte biri, yani durdurma kümesi hedeflenen %10 değil ~%25 olur.
+Sapma gizlenmiyor, kuralın sonucu olarak kaydediliyor — grup büyüklükleri
+çok eşitsiz olduğunda `inner_split`'in kesri zaten yaklaşık ve bir grubu iki
+yakaya bölmek yapılmayacak tek şey.
+
+### Değerlendirilip bırakılan üç seçenek
+
+1. **Aile dışı durdurma, M0 dörtte kalır.** Mirror doğru, karşılaştırma
+   eşleşmemiş. Bırakıldı: M1'i veri miktarıyla cezalandırır.
+2. **Eğitim aileleri içinde hedef kümesiyle gruplama.** Handikap yok, ama
+   puanlanan katmanın sorduğu soruyu sormuyor — model o ailenin diğer
+   üyelerini görmüş oluyor.
+3. **Erken durdurmayı tamamen bırakıp sabit çağ bütçesi.** M0'ın sabit 600
+   ağacını birebir yansıtır ve asimetriyi bitirir; ama M1'in test
+   yapılandırması doğrulama yapılandırmasından ayrılır, yani M1 için
+   doğrulama↔test kıyası bozulur. Bırakıldı, ama **eşlenmiş rövanşın** doğal
+   biçimi bu.
+
+**Nerede / Where:** bu kayıt; `config.yaml: m1_frozen_embeddings.inner_grouping`
+(R4 test girdisi eklenecek), `src/dti/fusion.py::inner_split`,
+`src/dti/splits.py::split_r4a`, K61 (R4 iç bölme hatası)
+
+
+---
+
+## K69 — Servis modeli M0; M1'in kova üstünlüğü bulgu ve gelecek-iş anahtarı olarak kalıyor
+
+**Karar:** Arayüzün sıralamasını **M0** (ECFP4 + LightGBM) üretir. M1'in
+artefaktları kaydedilir ve tezde kullanılır, ama servis etmez. Yanıt, hangi
+modelin ve hangi sürümün skoru verdiğini açıkça döndürür.
+
+### Gerekçe
+
+**Genel sıralamada M0 önde ve eşleşmiş olarak öyle.** D6′'da Recall@%1 M0
+0,071 ± 0,007, M1 0,059 ± 0,010; M0 **5/5 tohumda** önde. Beş rejimin RMSE
+tablosuyla aynı yön.
+
+**M1'in ilişkili kovadaki üstünlüğü gerçek, ama raporun kendisi yanına üç
+uyarı yazmış** (K64): M1 yükselerek değil M0 düşerek yakalıyor; etki küçük;
+tohumlar bağımsız değil (3.525 çekiliş → 2.001 ayrı çift, 1,76× tekrar).
+Ürünün motorunu, kendi raporunun üç uyarıyla işaretlediği bir etkiye
+dayandırmak bu projenin ölçüm disiplininin tersi olur. Bulgu tezde durur,
+motorda durmaz.
+
+**Bir de mühendislik tarafı var ve küçümsenmemeli.** M0 servis edilince
+artefakt tek bir `joblib` dosyası olur; çıkarımda **torch ve transformers
+gerekmez.** M1 servis edilse, veri kümesinde olmayan bir SMILES için
+ChemBERTa-2'nin çıkarım zamanında koşması gerekir — `embeddings.load_encoder`
+bunu yapabiliyor, yani imkânsız değil, ama Docker imajına torch +
+transformers + sabitlenmiş kontrol noktası girer. Tek komutla açılması
+istenen bir demo için bu gerçek bir maliyet.
+
+### Kararı geri açacak şey
+
+M1 bir noktada **eşleşmiş** olarak öne geçerse (K68'in 3. seçeneği ya da
+M0'a erken durdurma veren eşlenmiş rövanş), servis modeli kararı yeniden
+açılır. Karar modele duyulan bir tercihe değil ölçüme bağlı, ve ölçüm
+değişirse karar da değişir.
+
+**Nerede / Where:** bu kayıt; K64 (D6′ sonuçları ve üç uyarı), K61 (rejim
+rejim sıralama), `src/dti/classical.py::fit_gbm`,
+`src/dti/embeddings.py::load_encoder`
+
+
+---
+
+## K70 — Depo teslim öncesi private, teslim sonrası public
+
+**Karar:** Depo teslime kadar **private**, teslimden sonra yeniden
+**public**. Adres ve commit geçmişi korunur, yani bağlantılar ve etiketler
+(`v0-transfer-frozen`) teslim sonrası aynı yerde olur.
+
+**Eylem kullanıcıya ait** — GitHub ayarı, kod değişikliği değil.
+
+### Gerekçe
+
+Teslim öncesi akademik süreçle ilgili iki risk var; ikisi de ölçülemez
+türden, yani önlem ucuz olduğu için alınıyor. Gerekçenin ayrıntısı, bu
+depoda değil, yerel durum raporunda tutuluyor — kararın kendisi teknik,
+gerekçesi kişisel akademik sürece ait.
+
+### Private yapmanın geri almadığı şey
+
+Depo 18 Kasım'dan beri 9 commit'le public'ti ve 29 Kasım'da 7. ile 8.
+aşamanın tamamı push edildi. Private'a almak **yayılmış olanı geri
+getirmez**: fork, klon, arama motoru önbelleği ve üçüncü taraf aynalar
+olabilir. Karar riski küçültüyor, sıfırlamıyor; kayda bu biçimde geçiyor ki
+sonradan "kapatmıştık" diye fazla şey varsayılmasın.
+
+**Nerede / Where:** bu kayıt; K38 (ChemBERTa-2 lisans beyanı),
+`04_durum_raporu_2026-11-30.md` §8 (akademik zamanlama)
+
+
+---
+
 ## Açık sorular / Open questions
 
 - **Tez formatı.** Bölümün zorunlu şablonu henüz verilmedi. Geldiğinde K5
@@ -2086,16 +2318,21 @@ Ayrıca config'de `evaluation.retrieval` hâlâ `enrichment_top1pct` ve
   da iddiayı kovayla sınırlamak gerekiyor.
 - **M1'in ilişkili kovadaki üstünlüğü doğrulanmayı bekliyor (K64).** Yön
   tohumlar arasında oybirliğinde ama etki küçük ve tohumlar bağımsız değil.
+- **Eşlenmiş rövanşın biçimi (K68, K69).** K68'in 3. seçeneği — erken
+  durdurmayı bırakıp iki modele de sabit bütçe vermek — asimetriyi
+  bitiren en temiz kip, ama M1'in doğrulama↔test kıyasını bozuyor. M1
+  eşleşmiş olarak öne geçerse hem rövanş hem servis modeli kararı (K69)
+  yeniden açılır.
 - **Uzun koşular checkpoint'siz.** `12_d6_retrieval.py` ve benzerleri sonuna
   kadar diske yazmıyor; yarıda kesilen koşu tamamen kayıp.
-- **RT'nin test penceresi (K63).** Kilitli testten bir zamansal sayı
-  üretilemiyor; bağlanma alanı tablosu ChEMBL 37'de en yeni kayıtlar için
-  üretilmemiş. Üç yol K63'te; **(b) UniProt/InterPro alan sınırları** öneri.
-  **Karar kullanıcıya ait.**
-- **12 Aralık kapısı cevaplandı (K61): hayır.** M1, R3'te M0'ı ve B1'i
-  hiçbir ölçütte geçmiyor. Ürünün vaadinin *kanıt paneli + geri getirme
-  aracı* olarak yeniden yazılması v2 tasarımının yedek planı; **karar
-  kullanıcıya ait.**
+- ~~**RT'nin test penceresi (K63).**~~ **Kapandı (K66): yol (a).** RT
+  doğrulamada kalıyor, kilitli testten zamansal sayı üretilmiyor,
+  D6′-RT düşmüş sayılıyor; üçü de tezde sınırlılık. Alan sınırlarını
+  UniProt/InterPro'dan türetmek gelecek iş.
+- ~~**Ürünün vaadinin yeniden yazılması (K61).**~~ **Kapandı (K67).**
+  Vaat tek cümleye sabitlendi: *kanıt destekli ilaç–hedef ilişkisi geri
+  getirme ve hipotez önceliklendirme aracı*. 12 Aralık kapısının cevabı
+  (hayır) ve onu izleyen daralma tezde ölçümle gerekçelendirilir.
 - **Eşlenmiş rövanş (M0'a erken durdurma).** M1 nerede duracağını bir iç
   kümede seçiyor, M0'ın 600 ağacı sabit. M1 kazanmadığı için rövanş şimdilik
   gerekmiyor; M1 bir noktada öne geçerse gerekir (K61).
@@ -2107,9 +2344,11 @@ Ayrıca config'de `evaluation.retrieval` hâlâ `enrichment_top1pct` ve
   hedef eksenini görüyor; R2 tabloya %0,06'lık bir tesadüfle giriyor (doğru
   sonuç, yanlış sebep). Koşu başına iki eksende kayma payı kaydedilmesi 8.
   aşamaya bırakıldı (K61).
-- **R4'ün test katmanı için iç bölme.** Test katmanı aile dışı, yani orada
-  gruplu bir iç durdurma kümesi gerekir — doğrulama için `random` olan kural
-  oradan çıkarılamaz. **Test kümesi açılmadan önce yazılmalı** (K61).
+- ~~**R4'ün test katmanı için iç bölme.**~~ **Kapandı (K68), test
+  açılmadan önce yazıldı.** Aile düzeyinde gruplu durdurma kümesi, tek
+  iç bölme, durdurma ailesi tohumla seçiliyor; M0 aynı fit kümesinde
+  yeniden fit ediliyor, yani M0'ın R4 testinde iki sayısı olur ve
+  eşleşmiş olan üç aileli olanıdır.
 - **İyon kanallarında yardımcı altbirimler.** `ion channel` ön eki, gözenek
   oluşturmayan yardımcı altbirim ailelerini de kapsıyor. K20'den sonra aile
   35 hedefe indi; hangi hedeflerin yardımcı altbirim olduğu ve çıkarılmaları

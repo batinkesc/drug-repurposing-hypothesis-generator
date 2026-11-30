@@ -224,7 +224,7 @@ yenilik kovası başına kalibre. Tam tablo:
   katmanında, kilitli test kümesinden değil.
 
 Ayrıntı ve bu sonuçlara varırken bulunup düzeltilen protokol hataları için
-[`docs/decisions.md`](docs/decisions.md) K59–K65.
+[`docs/decisions.md`](docs/decisions.md) K59–K70.
 
 ### Veri hattından çıkan bulgular / Pipeline findings
 
@@ -289,10 +289,10 @@ python scripts/11_rt_split.py
 config/          config.yaml (tüm eşikler, gerekçeleriyle), families.yaml
 src/dti/         kütüphane kodu
 scripts/         numaralı hat aşamaları, sırayla çalıştırılır
-tests/           98 test — havuzlama, benzerlik, bölme, metrik değişmezleri
+tests/           233 test — havuzlama, benzerlik, bölme, metrik, konformal
 data/            indirilen ve türetilen veri — depoya girmez (.gitignore)
 reports/tables/  tezdeki tablolar (TR/EN)
-docs/            tasarım, karar defteri (K1–K57), sürüm sabitleri
+docs/            tasarım, karar defteri (K1–K70), sürüm sabitleri
 ```
 
 ---
@@ -318,7 +318,7 @@ Kodda da yazılı, burada bir kez toplanıyor:
    değerlendirme için kullanılır.
 
 Her kararın gerekçesi [`docs/decisions.md`](docs/decisions.md) içinde numaralı
-kayıt olarak duruyor (K1–K57), ölçümleriyle birlikte — ikisi kendi hatamı
+kayıt olarak duruyor (K1–K70), ölçümleriyle birlikte — ikisi kendi hatamı
 düzeltme kaydı.
 
 ---
