@@ -2,7 +2,14 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 
-import { Analogue, Limits, RankingAxis, Scope, ViewAResponse } from './api.types';
+import {
+  Analogue,
+  DiseaseLayer,
+  Limits,
+  RankingAxis,
+  Scope,
+  ViewAResponse,
+} from './api.types';
 
 /**
  * The only place that knows the API's shape.
@@ -48,5 +55,14 @@ export class ApiService {
     return this.http.get<{ analogues: Analogue[] }>('/api/evidence', {
       params: { tid, smiles, limit },
     });
+  }
+
+  /**
+   * The disease layer for one target. Its own request for the same reason as
+   * the evidence panel: attached to a 50-row profile it would carry a
+   * thousand rows the table never renders.
+   */
+  diseases(tid: number, limit = 10): Observable<DiseaseLayer> {
+    return this.http.get<DiseaseLayer>('/api/diseases', { params: { tid, limit } });
   }
 }

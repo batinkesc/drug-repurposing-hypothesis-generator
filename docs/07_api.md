@@ -23,9 +23,10 @@ projeksiyonda okunabilir bir hata, çöken bir süreç değil.
 {
   "ready": true,
   "model": "M0",
-  "bundle_version": 1,
+  "bundle_version": 3,
   "n_targets": 565,
   "n_measurements": 283353,
+  "disease_layer": true,
   "level": 0.8
 }
 ```
@@ -212,6 +213,74 @@ Sinyal 4: bir hedef için en yakın **ölçülmüş** analoglar. `view-a`'nın
 
 `source: "measured_only"` sabit: panelde tahmin yok. Panelin işi "bu hedefte ne
 ölçülmüş" sorusunu cevaplamak, modeli desteklemek değil.
+
+---
+
+## `GET /api/diseases`
+
+Hastalık katmanı: bir hedefin Open Targets ilişkileri (K75, K76). Kanıt paneli
+gibi kendi ucu, aynı sebeple — ilişkiler 50 satırlık bir profile iliştirilseydi
+istek başına 1.000 satır taşınırdı.
+
+| Parametre | Tip | Not |
+| --- | --- | --- |
+| `tid` | int | Hedefin `tid` değeri (zorunlu) |
+| `limit` | int, 1–50 | Varsayılan: hepsi |
+
+```json
+{
+  "tid": 11489,
+  "available": true,
+  "symbol": "ABL1",
+  "n": 20,
+  "n_total_in_open_targets": 1340,
+  "associations": [
+    {
+      "disease_id": "MONDO_0011996",
+      "disease_name": "chronic myeloid leukemia",
+      "association_score": 0.826,
+      "therapeutic_areas": ["genetic, familial or congenital disease"],
+      "datasources": [
+        { "id": "clinical_precedence", "score": 0.99 },
+        { "id": "eva", "score": 0.86 }
+      ]
+    }
+  ],
+  "source": "Open Targets Platform",
+  "data_version": "26.09",
+  "pulled_on": "2026-12-14",
+  "licence": "CC0 (platform); per-source licences apply",
+  "limit": "...",
+  "direction_warning": "Bir hedefe bağlanmak o hedefi aktive mi inhibe mi ettiğini söylemez; ..."
+}
+```
+
+Sıralama **yalnız** `association_score`'a göre. Bu skor tahmin edilen
+aktiviteyle çarpılmıyor ya da toplanmıyor: ikisi farklı türden kanıt ve
+birleşik bir skorun bilimsel gerekçesi yok. Yanıtta birleşik bir alan yok ve
+bir test bunu sabitliyor.
+
+`n_total_in_open_targets` panelde kaç tanesinin **gösterilmediğini** söylüyor:
+hedef başına skoru en yüksek 20 ilişki saklanıyor, ama bir hedefin gerçek
+ilişki sayısı ortanca 496, en çok 5.860.
+
+`direction_warning` her yanıtta var, çünkü tasarım bu satırın hastalık
+katmanının göründüğü **her yerde** durmasını istiyor.
+
+Paket hastalık katmanı olmadan dışa aktarıldıysa yanıt **404 değil 200**:
+
+```json
+{
+  "tid": 11489,
+  "available": false,
+  "n": 0,
+  "associations": [],
+  "reason": "Bu pakette hastalık katmanı yok; scripts/15_pull_disease_layer.py koşturulup paket yeniden dışa aktarılmalı."
+}
+```
+
+Hedef var ve servis sağlıklı; eksik olan yalnız katman. 404 dönseydi istemci
+yanlış hedefi sorduğunu sanırdı.
 
 ---
 

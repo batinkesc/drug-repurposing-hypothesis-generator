@@ -36,7 +36,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-BUNDLE_VERSION = 2
+BUNDLE_VERSION = 3
 
 MANIFEST = "manifest.json"
 MODEL = "m0.joblib"
@@ -46,6 +46,10 @@ FINGERPRINTS = "fingerprints.npy"
 MEASUREMENTS = "measurements.parquet"
 RELIABILITY = "reliability.parquet"
 CALIBRATION = "calibration.json"
+# Optional, and deliberately not in REQUIRED_FILES: a bundle without the
+# disease layer still serves every prediction it could before. Whether a
+# bundle has one is answered by the manifest, not by probing for the file.
+DISEASES = "diseases.parquet"
 
 # Every file a bundle must hold. Listed rather than globbed: a missing table
 # should fail at load with its own name, not at the first request that needs
@@ -104,6 +108,14 @@ class Bundle:
     measurements: pd.DataFrame
     reliability: pd.DataFrame
     calibration: dict[str, Any]
+    # None when this bundle was exported without the disease layer. Every
+    # reader has to handle that: the layer needs a network pull that the
+    # measurement pipeline does not, so its absence is ordinary, not broken.
+    diseases: pd.DataFrame | None = None
+
+    @property
+    def has_disease_layer(self) -> bool:
+        return self.diseases is not None
 
     @property
     def n_targets(self) -> int:
@@ -151,6 +163,7 @@ def _manifest_for(
     n_measurements: int,
     joblib_version: str,
     fingerprint_bits: int,
+    disease_layer: dict[str, Any] | None = None,
     extra: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     confidence = config["confidence"]
@@ -179,6 +192,10 @@ def _manifest_for(
         "licence": CHEMBL_LICENCE,
         "attribution": ATTRIBUTION,
         "claim_limit": CLAIM_LIMIT,
+        # The disease layer's provenance, or None when the bundle has none.
+        # Open Targets recomputes its association scores every release, so a
+        # score without its release is a number nobody can reproduce (K75).
+        "disease_layer": disease_layer,
     }
     manifest.update(extra or {})
     return manifest
@@ -195,6 +212,8 @@ def save_bundle(
     measurements: pd.DataFrame,
     reliability: pd.DataFrame,
     calibration: dict[str, Any],
+    diseases: pd.DataFrame | None = None,
+    disease_layer: dict[str, Any] | None = None,
     extra: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Write a bundle and return the manifest that went with it."""
@@ -217,8 +236,15 @@ def save_bundle(
         n_measurements=len(measurements),
         joblib_version=joblib.__version__,
         fingerprint_bits=int(np.asarray(fingerprints).shape[1]),
+        disease_layer=disease_layer,
         extra=extra,
     )
+    if (diseases is None) != (disease_layer is None):
+        raise BundleError(
+            "the disease table and its provenance travel together: a table "
+            "whose Open Targets release is unknown cannot be served, and a "
+            "release recorded for a table that is not there would be a lie"
+        )
 
     joblib.dump(model, directory / MODEL)
     targets.to_parquet(directory / TARGETS, index=False)
@@ -232,6 +258,8 @@ def save_bundle(
     (directory / CALIBRATION).write_text(
         json.dumps(calibration, ensure_ascii=False, indent=2), encoding="utf-8"
     )
+    if diseases is not None:
+        diseases.to_parquet(directory / DISEASES, index=False)
     (directory / MANIFEST).write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
     )
@@ -321,6 +349,23 @@ def load_bundle(directory: Path) -> Bundle:
             "re-export it"
         )
 
+    # The manifest decides whether this bundle has a disease layer, and the
+    # file has to agree with it. A declared layer whose table is missing is
+    # refused by name here rather than becoming an empty panel later; an
+    # undeclared table is ignored, because a score with no release behind it
+    # is not something the service can stand behind (K75).
+    declared = manifest.get("disease_layer")
+    diseases = None
+    if declared:
+        path = directory / DISEASES
+        if not path.is_file():
+            raise BundleError(
+                f"service bundle at {directory} declares an Open Targets "
+                f"{declared.get('data_version', '?')} disease layer but has no "
+                f"{DISEASES}; re-export it"
+            )
+        diseases = pd.read_parquet(path)
+
     return Bundle(
         directory=directory,
         manifest=manifest,
@@ -331,4 +376,5 @@ def load_bundle(directory: Path) -> Bundle:
         measurements=pd.read_parquet(directory / MEASUREMENTS),
         reliability=pd.read_parquet(directory / RELIABILITY),
         calibration=calibration,
+        diseases=diseases,
     )

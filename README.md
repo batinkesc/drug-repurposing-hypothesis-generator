@@ -62,7 +62,7 @@ a research and teaching triage tool, not clinical decision support.
 
 **Veri seti:** 283.353 hedef–bileşik çifti, 565 hedef, 190.339 molekül, 5
 protein ailesi, pChEMBL ortanca 6,92.
-**Test:** 313 test geçiyor.
+**Test:** 328 test geçiyor.
 
 ### Modelleme sonuçları / Modelling results
 
@@ -224,7 +224,7 @@ yenilik kovası başına kalibre. Tam tablo:
   katmanında, kilitli test kümesinden değil.
 
 Ayrıntı ve bu sonuçlara varırken bulunup düzeltilen protokol hataları için
-[`docs/decisions.md`](docs/decisions.md) K59–K75.
+[`docs/decisions.md`](docs/decisions.md) K59–K76.
 
 ### Veri hattından çıkan bulgular / Pipeline findings
 
@@ -289,13 +289,13 @@ python scripts/11_rt_split.py
 config/          config.yaml (tüm eşikler, gerekçeleriyle), families.yaml
 src/dti/         kütüphane kodu
 scripts/         numaralı hat aşamaları, sırayla çalıştırılır
-tests/           313 test — havuzlama, benzerlik, bölme, metrik, konformal, servis
+tests/           328 test — havuzlama, benzerlik, bölme, metrik, konformal, servis
 data/            indirilen ve türetilen veri — depoya girmez (.gitignore)
 reports/tables/  tezdeki tablolar (TR/EN)
 api/             aşama 9 servisi (FastAPI, M0 — torch yok)
 web/             aşama 9 arayüzü (Angular, Görünüm A) — API onu kendisi servis eder
 Dockerfile       iki aşamalı imaj; docker-compose.yml demonun 1. yedeği
-docs/            tasarım, karar defteri (K1–K75), sürüm sabitleri
+docs/            tasarım, karar defteri (K1–K76), sürüm sabitleri
 ```
 
 ---
@@ -321,7 +321,7 @@ Kodda da yazılı, burada bir kez toplanıyor:
    değerlendirme için kullanılır.
 
 Her kararın gerekçesi [`docs/decisions.md`](docs/decisions.md) içinde numaralı
-kayıt olarak duruyor (K1–K75), ölçümleriyle birlikte — ikisi kendi hatamı
+kayıt olarak duruyor (K1–K76), ölçümleriyle birlikte — ikisi kendi hatamı
 düzeltme kaydı.
 
 ---

@@ -219,6 +219,64 @@
                     ChEMBL'in kendi kaydından gösterilir.
                   </p>
                 }
+
+                <h3>Hastalık ilişkileri</h3>
+                @if (row.diseases === undefined) {
+                  <p class="fine">Yükleniyor…</p>
+                } @else if (!row.diseases.available) {
+                  <p class="fine">{{ row.diseases.reason }}</p>
+                } @else if (row.diseases.associations.length === 0) {
+                  <p class="fine">Bu hedef için kayıtlı ilişki yok.</p>
+                } @else {
+                  <table class="inner">
+                    <thead>
+                      <tr>
+                        <th scope="col">Terim</th>
+                        <th scope="col">Alan</th>
+                        <th scope="col">İlişki skoru</th>
+                        <th scope="col">Kaynaklar</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (link of row.diseases.associations; track link.disease_id) {
+                        <tr>
+                          <td>{{ link.disease_name }}</td>
+                          <td class="fine">
+                            {{
+                              link.therapeutic_areas.length
+                                ? link.therapeutic_areas[0]
+                                : '—'
+                            }}
+                          </td>
+                          <td class="num">
+                            {{ link.association_score | number: '1.3-3' }}
+                          </td>
+                          <td class="fine">
+                            {{ link.datasources.length }} kaynak:
+                            {{ sourceNames(link) }}
+                          </td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                  <p class="fine">
+                    <strong>{{ row.diseases.direction_warning }}</strong>
+                  </p>
+                  <p class="fine">
+                    İlişki skoru kanıtı <em>sıralar</em>; hedefin o hastalık için
+                    klinik olarak doğrulandığını söylemez. Tahmin edilen aktiviteyle
+                    <strong>birleştirilmez</strong> — ikisi farklı türden kanıt.
+                    Bunlar hedef–özellik ilişkileri: <code>phenotype</code> alanı
+                    GWAS'tan gelen özellikleri de içeriyor.
+                  </p>
+                  <p class="fine">
+                    {{ row.diseases.source }}
+                    {{ row.diseases.data_version }} ({{ row.diseases.pulled_on }}),
+                    {{ row.diseases.licence }}. Bu hedefin Open Targets'taki toplam
+                    ilişki sayısı {{ row.diseases.n_total_in_open_targets | number }};
+                    burada skoru en yüksek {{ row.diseases.n }} tanesi var.
+                  </p>
+                }
               </td>
             </tr>
           }

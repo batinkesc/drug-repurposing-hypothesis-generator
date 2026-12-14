@@ -35,6 +35,41 @@ export interface TargetRow {
 
   /** Signal 4, attached only when the request asked for it. */
   evidence?: Analogue[];
+  /** The disease layer, fetched when the row is expanded. */
+  diseases?: DiseaseLayer;
+}
+
+/**
+ * Open Targets associations for one target (K75).
+ *
+ * `available: false` is a normal answer, not an error: a bundle exported
+ * without the disease layer still serves every prediction, and the panel says
+ * so rather than showing an empty list that looks like "no diseases".
+ */
+export interface DiseaseLayer {
+  tid: number;
+  available: boolean;
+  reason?: string;
+  symbol?: string | null;
+  n: number;
+  /** What the target really has, against the handful the bundle kept. */
+  n_total_in_open_targets?: number;
+  associations: DiseaseAssociation[];
+  source?: string;
+  data_version?: string;
+  pulled_on?: string;
+  licence?: string;
+  limit?: string;
+  direction_warning?: string;
+}
+
+export interface DiseaseAssociation {
+  disease_id: string;
+  disease_name: string;
+  /** Orders evidence. Never combined with the activity prediction. */
+  association_score: number;
+  therapeutic_areas: string[];
+  datasources: { id: string; score: number }[];
 }
 
 export interface Analogue {

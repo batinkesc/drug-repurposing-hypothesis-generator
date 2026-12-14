@@ -27,6 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from dti.artifacts import (
     BUNDLE_VERSION,
     CALIBRATION,
+    DISEASES,
     FINGERPRINTS,
     MANIFEST,
     BundleError,
@@ -69,7 +70,51 @@ def _fingerprints(smiles: list[str]) -> np.ndarray:
     return fingerprint_matrix(smiles, make_fingerprint_generator(n_bits=N_BITS))
 
 
-def _build(directory: Path, config, *, calibration=None, manifest_extra=None):
+def _disease_rows() -> pd.DataFrame:
+    """Two targets with associations; tid 33 deliberately has none."""
+    return pd.DataFrame(
+        {
+            "tid": [11, 11, 22],
+            "approved_symbol": ["AAA1", "AAA1", "BBB2"],
+            "disease_id": ["MONDO_1", "MONDO_2", "MONDO_3"],
+            "disease_name": ["sahte lösemi", "sahte karsinom", "saç rengi"],
+            # Out of order on purpose: the endpoint has to sort these.
+            "association_score": [0.40, 0.81, 0.25],
+            "therapeutic_areas": [
+                ["hematologic disorder"],
+                ["cancer or benign tumor"],
+                ["phenotype"],
+            ],
+            "datasources": [["eva"], ["europepmc", "eva"], ["gwas_credible_sets"]],
+            "datasource_scores": [[0.4], [0.9, 0.7], [0.25]],
+            "associations_total": [1340, 1340, 900],
+        }
+    )
+
+
+DISEASE_PROVENANCE = {
+    "source": "Open Targets Platform",
+    "data_version": "26.09",
+    "api_version": "26.9.0",
+    "pulled_on": "2026-12-14",
+    "targets_covered": 2,
+    "coverage_pct": 66.7,
+    "rows": 3,
+    "kept_per_target": 20,
+    "licence": "CC0 (platform); per-source licences apply",
+    "limit": "Bir ilişki skoru kanıtı sıralar.",
+}
+
+
+def _build(
+    directory: Path,
+    config,
+    *,
+    calibration=None,
+    manifest_extra=None,
+    diseases=None,
+    disease_layer=None,
+):
     """Write a synthetic bundle and return its directory."""
     from scipy import sparse
 
@@ -179,6 +224,8 @@ def _build(directory: Path, config, *, calibration=None, manifest_extra=None):
         measurements=measurements,
         reliability=reliability,
         calibration=calibration or default_calibration,
+        diseases=diseases,
+        disease_layer=disease_layer,
         extra=manifest_extra,
     )
     return directory
@@ -486,6 +533,9 @@ def test_health_says_what_is_being_served(client):
         "bundle_version": BUNDLE_VERSION,
         "n_targets": 3,
         "n_measurements": 4,
+        # The client decides whether to offer the disease panel at all from
+        # this one flag, so /health has to carry it (K76).
+        "disease_layer": False,
         "level": 0.8,
     }
 
@@ -600,7 +650,13 @@ def _typescript_fields(interface: str) -> set[str]:
 
 @pytest.mark.parametrize(
     ("interface", "optional"),
-    [("TargetRow", {"evidence"}), ("QuerySummary", set()), ("Analogue", set())],
+    [
+        # `evidence` and `diseases` are fetched per expanded row, so the
+        # profile response does not carry them.
+        ("TargetRow", {"evidence", "diseases"}),
+        ("QuerySummary", set()),
+        ("Analogue", set()),
+    ],
 )
 def test_the_frontend_declares_exactly_the_fields_the_api_sends(
     client, interface, optional
@@ -627,3 +683,152 @@ def test_the_frontend_declares_exactly_the_fields_the_api_sends(
     assert declared - sent <= optional, (
         f"{interface}: the frontend declares fields the API does not send"
     )
+
+
+# --------------------------------------------------------------------------
+# The disease layer in the bundle and on the wire (K75, K76)
+# --------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def disease_bundle_dir(tmp_path_factory, config):
+    return _build(
+        tmp_path_factory.mktemp("bundle_diseases"),
+        config,
+        diseases=_disease_rows(),
+        disease_layer=DISEASE_PROVENANCE,
+    )
+
+
+@pytest.fixture()
+def disease_client(disease_bundle_dir, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    import api.main as main
+
+    loaded = load_bundle(disease_bundle_dir)
+    main.get_bundle.cache_clear()
+    monkeypatch.setattr(main, "get_bundle", lambda: loaded)
+    with TestClient(main.app) as test_client:
+        yield test_client
+
+
+def test_a_bundle_without_the_layer_loads_and_says_so(bundle):
+    assert bundle.diseases is None
+    assert bundle.has_disease_layer is False
+    assert bundle.manifest["disease_layer"] is None
+
+
+def test_a_bundle_with_the_layer_carries_its_release(disease_bundle_dir):
+    loaded = load_bundle(disease_bundle_dir)
+
+    assert loaded.has_disease_layer
+    assert len(loaded.diseases) == 3
+    assert loaded.manifest["disease_layer"]["data_version"] == "26.09"
+
+
+def test_a_table_without_its_release_is_refused(tmp_path, config):
+    """A score with no release behind it is a number nobody can reproduce."""
+    with pytest.raises(BundleError, match="travel together"):
+        _build(tmp_path / "no_release", config, diseases=_disease_rows())
+
+
+def test_a_release_without_its_table_is_refused(tmp_path, config):
+    with pytest.raises(BundleError, match="travel together"):
+        _build(tmp_path / "no_table", config, disease_layer=DISEASE_PROVENANCE)
+
+
+def test_a_declared_layer_whose_table_is_gone_fails_by_name(disease_bundle_dir, tmp_path):
+    """Not an empty panel later: the bundle refuses to load at all."""
+    import shutil
+
+    copy = tmp_path / "stripped"
+    shutil.copytree(disease_bundle_dir, copy)
+    (copy / DISEASES).unlink()
+
+    with pytest.raises(BundleError, match=f"26.09 disease layer but has no {DISEASES}"):
+        load_bundle(copy)
+
+
+def test_an_undeclared_table_is_ignored(bundle_dir, tmp_path):
+    """The manifest decides, not the filesystem."""
+    import shutil
+
+    copy = tmp_path / "smuggled"
+    shutil.copytree(bundle_dir, copy)
+    _disease_rows().to_parquet(copy / DISEASES, index=False)
+
+    assert load_bundle(copy).diseases is None
+
+
+def test_health_reports_whether_the_layer_is_there(disease_client):
+    assert disease_client.get("/health").json()["disease_layer"] is True
+
+
+def test_associations_come_back_sorted_by_score(disease_client):
+    body = disease_client.get("/api/diseases", params={"tid": 11}).json()
+
+    assert body["available"] is True
+    assert [row["disease_name"] for row in body["associations"]] == [
+        "sahte karsinom",
+        "sahte lösemi",
+    ]
+    assert body["symbol"] == "AAA1"
+
+
+def test_the_panel_says_how_many_it_is_not_showing(disease_client):
+    """Twenty rows read as the whole story unless the real total is there."""
+    body = disease_client.get("/api/diseases", params={"tid": 11}).json()
+
+    assert body["n"] == 2
+    assert body["n_total_in_open_targets"] == 1340
+
+
+def test_every_response_carries_the_direction_warning(disease_client):
+    """The design says this line appears wherever the layer appears."""
+    body = disease_client.get("/api/diseases", params={"tid": 11}).json()
+
+    assert "aktive mi inhibe mi" in body["direction_warning"]
+    assert "kötüleştirebilir" in body["direction_warning"]
+
+
+def test_the_source_breakdown_survives_to_the_client(disease_client):
+    """CC0 platform, per-source licences: the breakdown is not decoration."""
+    body = disease_client.get("/api/diseases", params={"tid": 11}).json()
+    top = body["associations"][0]
+
+    assert top["datasources"] == [
+        {"id": "europepmc", "score": 0.9},
+        {"id": "eva", "score": 0.7},
+    ]
+
+
+def test_a_target_with_no_associations_is_not_an_error(disease_client):
+    body = disease_client.get("/api/diseases", params={"tid": 33}).json()
+
+    assert body["available"] is True
+    assert body["associations"] == []
+
+
+def test_a_target_out_of_scope_is_a_404(disease_client):
+    assert disease_client.get("/api/diseases", params={"tid": 999}).status_code == 404
+
+
+def test_a_bundle_without_the_layer_answers_200_not_404(client):
+    """The target exists and the service is healthy; only the layer is absent."""
+    response = client.get("/api/diseases", params={"tid": 11})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["available"] is False
+    assert body["associations"] == []
+    assert "15_pull_disease_layer" in body["reason"]
+
+
+def test_the_response_never_blends_the_score_with_the_prediction(disease_client):
+    """Two kinds of evidence; a combined field would be the first step wrong."""
+    body = disease_client.get("/api/diseases", params={"tid": 11}).json()
+    keys = set(body) | set(body["associations"][0])
+
+    for forbidden in ("prediction", "combined", "overall", "pchembl", "rank_score"):
+        assert not any(forbidden in key for key in keys), forbidden

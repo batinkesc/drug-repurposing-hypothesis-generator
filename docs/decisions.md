@@ -2617,6 +2617,71 @@ kendisi), K74 (paket bütçesi)
 
 ---
 
+## K76 — Hastalık katmanı pakette seçime bağlı, ama manifest'te beyanlı
+
+**Karar.** K75'in çektiği katman ürüne bağlandı: `diseases.parquet` pakete
+giriyor, `GET /api/diseases` onu sunuyor, Görünüm A genişletilmiş satırda
+gösteriyor. Tablo **zorunlu dosya değil**, ama paketin onu taşıyıp taşımadığı
+manifest'ten okunuyor — dosya sisteminde yoklanarak değil.
+
+**Neden seçime bağlı.** Katman, ölçüm boru hattının hiç yapmadığı bir ağ
+çağrısına dayanıyor. `15_pull_disease_layer.py` koşturulmamış bir makinede
+dışa aktarılan paket, eskiden sunduğu her tahmini sunmaya devam ediyor;
+hastalık katmanı olmadan. Bu *olağan* bir durum, bozuk bir durum değil, ve
+`REQUIRED_FILES` listesine eklemek onu bozuk saymak olurdu.
+
+**Neden yine de manifest karar veriyor.** "Bu pakette katman var mı?" sorusunu
+dosyanın varlığına bakarak cevaplamak iki sessiz hataya açık: bir yere
+sürüklenmiş eski bir `diseases.parquet` sunulurdu, ya da beyan edilmiş bir
+katmanın eksik dosyası boş bir panel olarak görünürdü. Bunun yerine:
+
+- **Tablo ile künyesi birlikte yolculuk ediyor.** `save_bundle` birini
+  diğeri olmadan reddediyor. Gerekçe K75'in kendisi: Open Targets ilişki
+  skorlarını her veri sürümünde yeniden hesaplıyor, yani sürümü bilinmeyen
+  bir skor kimsenin tekrarlayamayacağı bir sayı.
+- **Beyan edilip dosyası bulunmayan katman yüklemede adıyla patlıyor** —
+  "paket Open Targets 26.09 katmanı beyan ediyor ama `diseases.parquet` yok".
+  Sonraki bir isteğin boş paneli değil.
+- **Beyan edilmemiş tablo yok sayılıyor.**
+
+Yerleşim değiştiği için `BUNDLE_VERSION` 2 → 3. Sürüm *taşıyabilir* demek,
+*taşıyor* demek değil; hangisi olduğunu manifest'in `disease_layer` alanı
+söylüyor (`null` ya da künye).
+
+### Kendi ucu, kanıt paneli gibi
+
+İlişkiler 50 satırlık bir profile iliştirilseydi istek başına 1.000 satır
+taşınırdı. `GET /api/diseases?tid=` genişletme anında çağrılıyor ve sonuç
+satırın üzerine yazılıyor, yani panel kapanıp açılınca yeniden istenmiyor —
+`evidence` ile birebir aynı düzen.
+
+**Katman yoksa 200 dönüyor, 404 değil.** Hedef var ve servis sağlıklı; eksik
+olan yalnız katman. 404, istemciye yanlış hedefi sorduğunu düşündürürdü.
+Yanıt `available: false` ve ne yapılacağını söyleyen bir sebep taşıyor.
+
+### Panelin söylemek zorunda olduğu iki şey
+
+1. **Kaç tanesini göstermediği.** Hedef başına 20 ilişki saklanıyor ama
+   gerçek sayı ortanca 496, en çok 5.860. `n_total_in_open_targets` olmasa
+   20 bütün hikâye gibi okunurdu.
+2. **Yön uyarısı, her yanıtta.** Tasarım bu satırın katmanın göründüğü *her
+   yerde* durmasını istiyor, o yüzden yanıtın bir alanı — arayüzün hatırlaması
+   gereken bir şey değil.
+
+Skor tahminle birleştirilmiyor: yanıtta birleşik bir alan yok ve bir test
+`prediction`, `combined`, `overall`, `pchembl` geçen bir anahtar çıkarsa
+kırılıyor. Böyle bir alan ilk olarak "sıralama için" diye eklenirdi.
+
+**Nerede / Where:** bu kayıt; `src/dti/artifacts.py` (`DISEASES`,
+`Bundle.diseases`, `has_disease_layer`), `scripts/14_export_service_artifacts.py`
+(`disease_table`), `api/main.py` (`/api/diseases`, `/health`),
+`web/src/app/api.types.ts`, `web/src/app/app.component.*`,
+`tests/test_service.py`, `docs/07_api.md`, K75 (katmanın kendisi), K69
+(servis modeli)
+
+
+---
+
 ## Açık sorular / Open questions
 
 - **Tez formatı.** Bölümün zorunlu şablonu henüz verilmedi. Geldiğinde K5

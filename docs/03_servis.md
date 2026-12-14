@@ -18,7 +18,8 @@ ChemBERTa-2'yi dağıtım imajına sokmak demek — kendi ölçümleri M0'ı bu 
 ## Paket (bundle)
 
 `scripts/14_export_service_artifacts.py` yazıyor, `src/dti/artifacts.py`
-okuyor, `data/service/` altında duruyor. Sekiz dosya:
+okuyor, `data/service/` altında duruyor. Sekiz zorunlu dosya, bir de seçime
+bağlı olan:
 
 | Dosya | Ne |
 | --- | --- |
@@ -30,6 +31,15 @@ okuyor, `data/service/` altında duruyor. Sekiz dosya:
 | `measurements.parquet` | ölçülmüş çiftler, gerçek değerleriyle — kanıt panelinin verisi |
 | `reliability.parquet` | sinyal 2, kat dışı koşudan okunmuş |
 | `calibration.json` | sinyal 3, kova başına yarıçap |
+| `diseases.parquet` | **seçime bağlı** — hastalık katmanı, Open Targets ilişkileri (K75, K76) |
+
+**Hastalık katmanı seçime bağlı, ama beyanlı.** Katman, ölçüm boru hattının
+hiç yapmadığı bir ağ çağrısına dayanıyor; `15_pull_disease_layer.py`
+koşturulmamış bir makinede dışa aktarılan paket eskiden sunduğu her tahmini
+sunmaya devam ediyor. Ama "bu pakette katman var mı?" sorusunu dosya sistemi
+değil manifest cevaplıyor: tablo ile künyesi birlikte yolculuk ediyor, beyan
+edilip dosyası bulunmayan katman yüklemede adıyla patlıyor, beyan edilmemiş
+tablo yok sayılıyor (K76).
 
 **Paket bir sözleşme, bir klasör değil.** Her okuyucu `load_bundle`'dan geçer;
 `BUNDLE_VERSION` tutmayan paketi okumayı reddeder. Korunan hata şu: tanıdık bir
@@ -115,6 +125,7 @@ uvicorn api.main:app --host 127.0.0.1 --port 8000
 | `GET /api/scope` | kapsamdaki hedefler, aile bazında |
 | `POST /api/view-a` | sıralanmış hedef profili, dört sinyaliyle |
 | `GET /api/evidence` | bir hedef için en yakın **ölçülmüş** analoglar |
+| `GET /api/diseases` | bir hedefin hastalık/özellik ilişkileri (K75, K76) |
 
 **Tahmin taşıyan her yanıt iddia sınırını da taşıyor.** K27 arayüzün altındaki
 bir dipnot değil: cümle paketten gelip JSON'un içinde yolculuk ediyor, böylece

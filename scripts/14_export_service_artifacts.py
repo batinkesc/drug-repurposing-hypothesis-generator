@@ -34,6 +34,7 @@ the manifest says so, rather than the interface quietly losing a panel.
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 import time
 from pathlib import Path
@@ -302,6 +303,98 @@ def mechanism_table(config) -> pd.DataFrame | None:
         return pd.read_sql_query(MECHANISM_SQL, conn)
 
 
+def disease_table(config, targets: pd.DataFrame) -> tuple[pd.DataFrame | None, dict | None]:
+    """The disease layer keyed by `tid`, plus the release it came from (K75).
+
+    Returns `(None, None)` when the pull has not been run. That is an ordinary
+    state, not a broken one: the layer needs a network call that the
+    measurement pipeline never makes, so a bundle exported on a machine that
+    has not run `15_pull_disease_layer.py` simply serves without it.
+
+    The table arrives keyed by Ensembl gene and has to be rejoined to `tid`
+    through the accession, which is the same chain the pull measured. Any
+    target that does not come back out of the join would silently lose its
+    diseases, so the join is checked rather than assumed.
+    """
+    interim = config.path("interim")
+    diseases_path = interim / "target_diseases.parquet"
+    genes_path = interim / "target_gene_map.parquet"
+    version_path = interim / "open_targets_version.json"
+    missing = [
+        path.name
+        for path in (diseases_path, genes_path, version_path)
+        if not path.exists()
+    ]
+    if missing:
+        print(
+            f"  note: the disease layer is absent ({', '.join(missing)}); run "
+            "scripts/15_pull_disease_layer.py to include it. The manifest "
+            "records that this bundle has none."
+        )
+        return None, None
+
+    diseases = pd.read_parquet(diseases_path)
+    genes = pd.read_parquet(genes_path)
+    version = json.loads(version_path.read_text(encoding="utf-8"))
+
+    # accession -> tid, so the service never needs the gene map at request
+    # time. `targets` is the exported table, so this join also drops the
+    # diseases of any target the service does not serve.
+    keyed = (
+        diseases.merge(genes[["accession", "ensembl_id"]], on="ensembl_id", how="inner")
+        .merge(targets[["tid", "accession"]], on="accession", how="inner")
+        .loc[
+            :,
+            [
+                "tid",
+                "approved_symbol",
+                "disease_id",
+                "disease_name",
+                "association_score",
+                "therapeutic_areas",
+                "datasources",
+                "datasource_scores",
+                "associations_total",
+            ],
+        ]
+        .sort_values(["tid", "association_score"], ascending=[True, False])
+        .reset_index(drop=True)
+    )
+
+    covered = keyed["tid"].nunique()
+    coverage = 100.0 * covered / len(targets) if len(targets) else 0.0
+    print(
+        f"  disease layer: {len(keyed):,} rows for {covered:,}/{len(targets):,} "
+        f"targets ({coverage:.1f}%), Open Targets {version['data_version']}"
+    )
+    if covered == 0:
+        raise SystemExit(
+            "the disease tables exist but none of their targets are served; "
+            "the accession join found nothing, which means the pull and this "
+            "export disagree about the target set -- re-run "
+            "scripts/15_pull_disease_layer.py against the current bundle"
+        )
+
+    provenance = {
+        "source": "Open Targets Platform",
+        "data_version": version["data_version"],
+        "api_version": version["api_version"],
+        "pulled_on": version["pulled_on"],
+        "targets_covered": int(covered),
+        "coverage_pct": round(coverage, 1),
+        "rows": int(len(keyed)),
+        "kept_per_target": int(config["disease_layer"]["diseases_per_target"]),
+        "licence": "CC0 (platform); per-source licences apply",
+        "limit": (
+            "Bir ilişki skoru kanıtı sıralar, hedefin o hastalık için klinik "
+            "olarak doğrulandığını söylemez. Skor tahmin edilen aktiviteyle "
+            "birleştirilmez. Bunlar hedef-özellik ilişkileri: phenotype alanı "
+            "GWAS'tan gelen özellikleri de içeriyor."
+        ),
+    }
+    return keyed, provenance
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -331,6 +424,7 @@ def main() -> int:
     measurements = measurement_table(data, design, mechanisms)
     reliability = reliability_table(config, targets)
     calibration = calibration_block(config)
+    diseases, disease_layer = disease_table(config, targets)
 
     print(f"Fitting the served M0 on all {design.X.shape[0]:,} rows, seed {seed}")
     started = time.perf_counter()
@@ -345,9 +439,11 @@ def main() -> int:
             ("targets", targets),
             ("measurements", measurements),
             ("reliability", reliability),
-        ):
+        ) + ((("diseases", diseases),) if diseases is not None else ()):
             print(f"  {name:<14} {len(frame):>9,} rows  {len(frame.columns)} columns")
         print(f"  calibration    {len(calibration['per_bucket'])} buckets")
+        if diseases is None:
+            print("  diseases       absent (the manifest will say so)")
         return 0
 
     manifest = save_bundle(
@@ -360,6 +456,8 @@ def main() -> int:
         measurements=measurements,
         reliability=reliability,
         calibration=calibration,
+        diseases=diseases,
+        disease_layer=disease_layer,
         extra={
             "fit": "all_rows",
             "fit_note": (

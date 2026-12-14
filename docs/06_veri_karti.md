@@ -114,6 +114,29 @@ Bu yüzden atıf paketin `manifest.json`'ının içinde duruyor, `/api/limits`
 ucundan okunabiliyor ve atıfsız bir paket `src/dti/artifacts.py` tarafından
 **yüklenmiyor**. Ayrıntı `NOTICE.md`'de.
 
+## Hastalık katmanı — ikinci bir kaynak (K75, K76)
+
+Paketin seçime bağlı dokuzuncu dosyası `diseases.parquet` ChEMBL'den değil,
+**Open Targets Platform 26.09**'dan geliyor (çekim 2026-12-14). Kapsamdaki 565
+hedefin 565'i de eşleşti (%100); eşleme zinciri ChEMBL hedef → UniProt
+accession → Ensembl gen → Open Targets ve her isabet, Open Targets'ın kendi
+`uniprot_swissprot` kimliği sorulan accession'a eşit olduğu için kabul edildi.
+Ölçüm: [`reports/tables/16_hastalik_katmani.md`](../reports/tables/16_hastalik_katmani.md).
+
+**Lisans ayrı işliyor.** Platform CC0, ama ilişkileri besleyen kaynakların
+kendi lisansları var. Bu yüzden her ilişki satırı kaynak kırılımını taşıyor
+(`datasources`, `datasource_scores`) ve arayüz onu gizlemiyor: "hangi kanıt"
+sorusu bir skorun tek başına cevaplayamadığı soru.
+
+**Bunlar tam olarak "hastalık" değil.** Open Targets'ın kendi deyimiyle
+hedef–**özellik** ilişkileri: en kalabalık terapötik alan 4.378 satırla
+`phenotype` ve içinde GWAS'tan gelen *saç rengi*, *alkol tüketimi* gibi
+satırlar var. Arayüzde her satırın yanında alan adı yazılı.
+
+**Skorlar sürüme bağlı.** Open Targets ilişki skorlarını her veri sürümünde
+yeniden hesaplıyor, yani buradaki her sayı 26.09'a ait. Sürüm paketin
+manifest'inde ve `/api/diseases` yanıtının içinde dolaşıyor.
+
 ## Kişisel veri
 
 Yok. Veri kümesinde insan deneği, hasta kaydı veya kişiye bağlanabilir hiçbir

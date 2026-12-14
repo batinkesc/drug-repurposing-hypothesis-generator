@@ -168,6 +168,7 @@ def health() -> dict[str, Any]:
         "n_targets": bundle.n_targets,
         "n_measurements": bundle.manifest["n_measurements"],
         "level": bundle.level,
+        "disease_layer": bool(bundle.has_disease_layer),
     }
 
 
@@ -285,6 +286,85 @@ def evidence(
         "source": "measured_only",
         "analogues": [analogue.as_dict() for analogue in analogues],
         "attribution": bundle.manifest["attribution"],
+    }
+
+
+@app.get("/api/diseases")
+def diseases(
+    tid: int = Query(..., description="Hedefin tid değeri"),
+    limit: int | None = Query(default=None, ge=1, le=50),
+    bundle: Bundle = Depends(bundle_dependency),
+) -> dict[str, Any]:
+    """Hastalık katmanı: bu hedefin Open Targets ilişkileri (K75).
+
+    Kendi ucu, çünkü ilişkiler 50 satırlık bir profile iliştirilseydi istek
+    başına 1.000 satır taşınırdı; kanıt paneli de aynı sebeple ayrı duruyor.
+
+    Sıralama yalnız ilişki skoruna göre. Tahmin edilen aktiviteyle
+    birleştirilmiyor: ikisi farklı türden kanıt ve birleşik bir skorun
+    bilimsel gerekçesi yok.
+    """
+    if int(tid) not in set(bundle.targets["tid"].tolist()):
+        raise HTTPException(status_code=404, detail=f"tid {tid} kapsamda değil")
+
+    layer = bundle.manifest.get("disease_layer")
+    if bundle.diseases is None or not layer:
+        # 200, not 404: the target exists and the service is healthy, the
+        # layer simply is not in this bundle. A 404 would make the client
+        # think it asked for the wrong target.
+        return {
+            "tid": tid,
+            "available": False,
+            "n": 0,
+            "associations": [],
+            "reason": (
+                "Bu pakette hastalık katmanı yok; "
+                "scripts/15_pull_disease_layer.py koşturulup paket yeniden "
+                "dışa aktarılmalı."
+            ),
+        }
+
+    rows = bundle.diseases[bundle.diseases["tid"] == int(tid)]
+    rows = rows.sort_values("association_score", ascending=False)
+    if limit:
+        rows = rows.head(limit)
+
+    associations = [
+        {
+            "disease_id": row["disease_id"],
+            "disease_name": row["disease_name"],
+            "association_score": float(row["association_score"]),
+            "therapeutic_areas": list(row["therapeutic_areas"]),
+            "datasources": [
+                {"id": name, "score": float(score)}
+                for name, score in zip(row["datasources"], row["datasource_scores"])
+            ],
+        }
+        for _, row in rows.iterrows()
+    ]
+    total = int(rows["associations_total"].iloc[0]) if len(rows) else 0
+
+    return {
+        "tid": tid,
+        "available": True,
+        "symbol": str(rows["approved_symbol"].iloc[0]) if len(rows) else None,
+        "n": len(associations),
+        # What the target really has, against what the bundle kept. Without
+        # it a reader would take 20 for the whole story.
+        "n_total_in_open_targets": total,
+        "associations": associations,
+        "source": layer["source"],
+        "data_version": layer["data_version"],
+        "pulled_on": layer["pulled_on"],
+        "licence": layer["licence"],
+        "limit": layer["limit"],
+        # Repeated on every response on purpose: the design says this line
+        # appears wherever the disease layer appears.
+        "direction_warning": (
+            "Bir hedefe bağlanmak o hedefi aktive mi inhibe mi ettiğini "
+            "söylemez; bir hastalıkla ilişkili hedefe bağlanan bir ilaç o "
+            "hastalığı kötüleştirebilir."
+        ),
     }
 
 

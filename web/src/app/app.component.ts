@@ -4,7 +4,14 @@ import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 
 import { ApiService } from './api.service';
-import { Limits, RankingAxis, Scope, TargetRow, ViewAResponse } from './api.types';
+import {
+  DiseaseAssociation,
+  Limits,
+  RankingAxis,
+  Scope,
+  TargetRow,
+  ViewAResponse,
+} from './api.types';
 
 /**
  * Görünüm A — ilaçtan hedefe.
@@ -121,6 +128,37 @@ export class AppComponent implements OnInit {
         row.evidence = [];
       },
     });
+
+    // The disease layer answers the question the prediction does not: what
+    // for. It is fetched alongside the analogues and cached the same way.
+    if (!row.diseases) {
+      this.api.diseases(row.tid).subscribe({
+        next: (layer) => {
+          row.diseases = layer;
+        },
+        error: () => {
+          row.diseases = {
+            tid: row.tid,
+            available: false,
+            n: 0,
+            associations: [],
+            reason: 'Hastalık katmanı okunamadı.',
+          };
+        },
+      });
+    }
+  }
+
+  /**
+   * The source ids behind one association, as a short list.
+   *
+   * The breakdown is shown rather than hidden because the platform is CC0
+   * while its sources carry their own licences, and because "which evidence"
+   * is the question a score alone cannot answer.
+   */
+  sourceNames(link: DiseaseAssociation): string {
+    const names = link.datasources.map((source) => source.id);
+    return names.length > 3 ? `${names.slice(0, 3).join(', ')}…` : names.join(', ');
   }
 
   /** A colour-free class name per flag; the text carries the meaning. */
