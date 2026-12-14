@@ -10,7 +10,9 @@ through `load_bundle`, which refuses a bundle whose manifest does not match
 `BUNDLE_VERSION` rather than reading an older layout and serving different
 columns under the same names. A served interval that came from a stale
 calibration table is the failure this guards against: it would look exactly
-like a good one.
+like a good one. The layout is one half of the contract; the other is the
+joblib that wrote `m0.joblib`, which the manifest records and `load_bundle`
+refuses to read across a `major.minor` gap (K73).
 
 **Derived ChEMBL data travels with its licence.** The measurement table, the
 neighbour index and the reliability table are derived from ChEMBL, which is
@@ -125,12 +127,23 @@ class Bundle:
         return float("inf") if radius is None else float(radius)
 
 
+def _series(version: str) -> str:
+    """`major.minor` of a version string: what a joblib dump has to match.
+
+    Patch releases do not change the dump format, so pinning the whole string
+    would reject bundles that read back perfectly. K73 draws the line here.
+    """
+    parts = str(version).split(".")
+    return ".".join(parts[:2]) if len(parts) >= 2 else str(version)
+
+
 def _manifest_for(
     config,
     *,
     n_targets: int,
     n_molecules: int,
     n_measurements: int,
+    joblib_version: str,
     extra: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     confidence = config["confidence"]
@@ -139,6 +152,10 @@ def _manifest_for(
         "bundle_version": BUNDLE_VERSION,
         "model": "M0",
         "model_reason": "K69",
+        # The writing joblib's version. `bundle_version` covers the layout;
+        # this covers the one file the layout cannot describe, m0.joblib
+        # itself (K73).
+        "joblib_version": str(joblib_version),
         "fit_seed": int(service["fit_seed"]),
         "level": float(confidence["level"]),
         "novelty_bucket_edges": list(confidence["novelty_bucket_edges"]),
@@ -187,6 +204,7 @@ def save_bundle(
         n_targets=len(targets),
         n_molecules=len(fingerprints),
         n_measurements=len(measurements),
+        joblib_version=joblib.__version__,
         extra=extra,
     )
 
@@ -237,6 +255,24 @@ def load_bundle(directory: Path) -> Bundle:
                 f"service bundle at {directory} carries no {key}; the derived "
                 "ChEMBL tables may not be served without it"
             )
+
+    # m0.joblib is the one file `bundle_version` cannot describe: it is a
+    # joblib dump, and a dump written under another major.minor is not
+    # guaranteed to read back. Saying so by name beats an unpickling
+    # traceback from inside joblib (K73).
+    wrote = manifest.get("joblib_version")
+    if not wrote:
+        raise BundleError(
+            f"service bundle at {directory} does not say which joblib wrote "
+            f"{MODEL}; re-export it with this version of the exporter"
+        )
+    if _series(wrote) != _series(joblib.__version__):
+        raise BundleError(
+            f"{MODEL} at {directory} was written by joblib {wrote} and this "
+            f"environment runs {joblib.__version__}; the dump format is not "
+            "guaranteed across that gap. Install the pinned joblib "
+            "(requirements-service.txt) or re-export the bundle here."
+        )
 
     targets = pd.read_parquet(directory / TARGETS)
     protein_features = sparse.load_npz(directory / PROTEIN_FEATURES).tocsr()

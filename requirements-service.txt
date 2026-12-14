@@ -28,7 +28,9 @@ pyarrow==16.1.0
 lightgbm==4.5.0
 scikit-learn==1.5.1
 scipy==1.13.1
-joblib==1.4.2
+# Writes and reads the bundle's model file, so the image and the exporting
+# venv have to agree on major.minor; `load_bundle` says so by name (K73).
+joblib==1.6.0
 
 # Configuration: thresholds are read from config/config.yaml at start-up
 PyYAML==6.0.1

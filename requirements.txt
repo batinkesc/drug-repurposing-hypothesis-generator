@@ -66,9 +66,12 @@ click==8.1.7
 fastapi==0.115.0
 uvicorn[standard]==0.30.6
 # The bundle's model file is a joblib dump, so its version is part of the
-# bundle format: a dump written by one major version is not guaranteed to
-# load under another, and `artifacts.BUNDLE_VERSION` exists to catch that.
-joblib==1.4.2
+# bundle format: a dump written under one major.minor is not guaranteed to
+# load under another. `BUNDLE_VERSION` checks the layout, not the dump
+# format, so the manifest carries `joblib_version` and `load_bundle` refuses
+# a mismatch by name (K73). Pinned to what the measurement venv already runs:
+# the test set is not open yet, so the environment does not move for this.
+joblib==1.6.0
 
 # --- Testing ---------------------------------------------------------------
 pytest==8.2.2

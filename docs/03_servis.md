@@ -63,21 +63,28 @@ paket yüklenmez. API bunları `/api/limits` altında da veriyor.
   hedef güvenilirliği hedefin, aralık ikisinin birleşiminin durumunu anlatıyor.
   Tek skora toplamak hangisinin bozuk olduğunu saklardı.
 
-## Karar numarası bekleyen iki seçim
+## Karar defterine geçen iki seçim
 
-Bu ikisi tasarım belgesinden doğrudan çıkmıyor; koda girdiler ve karar
-defterine yazılmaları gerekiyor:
+Bu ikisi tasarım belgesinden doğrudan çıkmıyordu; koda girdiler ve 14 Aralık
+2026'da karar numaralarını aldılar:
 
-1. **Servis edilen aralık hangi rejimin kalibrasyonundan geliyor?** Kodda RT
-   (`service.calibration_regime`), çünkü zamansal bölme bu projede dağıtıma en
+1. **Servis edilen aralık RT'nin kalibrasyonundan geliyor (K72).**
+   `service.calibration_regime`, çünkü zamansal bölme bu projede dağıtıma en
    yakın ölçüm ve ürünün ilan edilen isabet oranı zaten oradan okunuyor;
    aralığın da aynı yerden gelmesi tutarlı. Rejim, varyant ve tohum manifest'e
    yazılıyor, yani servis edilen bir aralık her zaman onu üreten koşuya kadar
-   izlenebiliyor.
-2. **Servis edilen fit bütün satırları görüyor.** Tezdeki ölçümler 13 rejimden
-   geliyor; bu fit ürünündür ve ondan bir kat ayırmak kimseye faydası olmadan
-   ölçülenden kötü bir model dağıtmak olurdu. Manifest `fit: "all_rows"` ve bir
-   not taşıyor, böylece kimse bir servis tahminini kat dışı sanamaz.
+   izlenebiliyor. K66 RT'yi doğrulamada bıraktığı için bu bir doğrulama
+   ölçümü: servis edilen aralık hiçbir test sayısı ima etmiyor.
+2. **Servis edilen fit bütün satırları görüyor (K71).** Planın İP1 maddesi
+   "yalnız train + val" diyordu, ama öyle bir küme yok: 75 bölme dosyası
+   tarandığında test katlarının **birleşimi veri setinin %100'ü** çıkıyor
+   (her rejim kendi test katını kendi çiziyor, RT'ninki 8 satır, R4a_gpcr'ninki
+   122.142). Kural harfiyen uygulansaydı fit sıfır satırla kalırdı. Manifest
+   `fit: "all_rows"` ve bir not taşıyor, böylece kimse bir servis tahminini
+   kat dışı sanamaz. Kuralın amacı — kilitli teste sızıntı olmaması — başka
+   yerden korunuyor: tez sayıları 07/08/09'dan geliyor, sinyal 2 kat dışı
+   olmadan hesaplanmayı reddediyor, yarıçap da RT'den okunuyor. Bedeli
+   K71'de açıkça yazılı: **dağıtılan modelin kendi isabeti ölçülmüyor.**
 
 Tohum yayılımı aralığa **katılmıyor** (`confidence:` bunu yasaklıyor):
 yarıçap servis edilen modelin kendi tohumundan alınıyor, öbür tohumlarınki

@@ -17,6 +17,7 @@ import json
 import sys
 from pathlib import Path
 
+import joblib
 import numpy as np
 import pandas as pd
 import pytest
@@ -240,6 +241,62 @@ def test_derived_chembl_data_may_not_be_served_without_its_licence(tmp_path, con
     )
 
     with pytest.raises(BundleError, match="attribution"):
+        load_bundle(directory)
+
+
+# --------------------------------------------------------------------------
+# K73: m0.joblib is the one file `bundle_version` cannot describe
+# --------------------------------------------------------------------------
+
+
+def _rewrite_joblib_version(directory: Path, value: str | None) -> None:
+    manifest = json.loads((directory / MANIFEST).read_text(encoding="utf-8"))
+    if value is None:
+        manifest.pop("joblib_version", None)
+    else:
+        manifest["joblib_version"] = value
+    (directory / MANIFEST).write_text(
+        json.dumps(manifest, ensure_ascii=False), encoding="utf-8"
+    )
+
+
+def test_the_manifest_records_the_joblib_that_wrote_the_model(bundle):
+    """K73: the dump format is part of the contract, so it is written down."""
+    assert bundle.manifest["joblib_version"] == joblib.__version__
+
+
+def test_the_loader_refuses_a_model_written_by_another_joblib_series(
+    tmp_path, config
+):
+    """A dump from another major.minor is refused by name, not by traceback.
+
+    Without this the failure arrives as an unpickling error from inside
+    joblib, which says nothing about which side is wrong.
+    """
+    directory = _build(tmp_path / "other-joblib", config)
+    major = int(joblib.__version__.split(".")[0])
+    _rewrite_joblib_version(directory, f"{major + 1}.0.0")
+
+    with pytest.raises(BundleError, match="joblib"):
+        load_bundle(directory)
+
+
+def test_a_patch_release_of_joblib_still_loads(tmp_path, config):
+    """K73 draws the line at major.minor: patches do not change the format."""
+    directory = _build(tmp_path / "patch-joblib", config)
+    major, minor = joblib.__version__.split(".")[:2]
+    _rewrite_joblib_version(directory, f"{major}.{minor}.99")
+
+    assert load_bundle(directory).manifest["joblib_version"].endswith(".99")
+
+
+def test_the_loader_refuses_a_bundle_that_does_not_say_which_joblib_wrote_it(
+    tmp_path, config
+):
+    directory = _build(tmp_path / "silent-joblib", config)
+    _rewrite_joblib_version(directory, None)
+
+    with pytest.raises(BundleError, match="joblib"):
         load_bundle(directory)
 
 

@@ -8,11 +8,14 @@ tables the four confidence signals need. The service never imports torch: M1's
 embeddings stay in the measurement layer, and the 65 MB of distributed assets
 the design budgets for are the tables below, not model weights.
 
-**The fit here is the whole dataset, and that is deliberate.** The measured
-numbers in the thesis come from the 13 regimes; this fit is the product's, and
-holding out a fold from it would ship a model worse than the one that was
-measured for no benefit to anyone. The manifest records that the served fit
-saw every row, so nobody can read a service prediction as an out-of-fold one.
+**The fit here is the whole dataset (K71).** Holding out "the test fold" is
+not available: each of the 13 regimes draws its own, and across the 75 split
+files their union is 100% of the dataset -- a row that is train in R1 is test
+in R4a_gpcr. The 9th-stage plan asked for train + val only; that set is empty,
+so K71 records the measurement and keeps the product's fit whole. The manifest
+says `fit: "all_rows"`, so nobody can read a service prediction as an
+out-of-fold one, and K71 states the cost: this fit's own accuracy is measured
+nowhere.
 
 **The signals are not recomputed here.** Signal 2 comes from
 `target_reliability.parquet` and the interval radii from

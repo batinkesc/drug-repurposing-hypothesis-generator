@@ -667,6 +667,12 @@ service:
 
   # The fit the service serves. Fixed rather than chosen per export so that a
   # re-export reproduces byte-for-byte: LightGBM's random_state is this.
+  #
+  # K71: that fit sees every row. The 9th-stage plan asked for train + val
+  # only, but no such set exists -- across the 75 split files the union of the
+  # test folds is 100% of the dataset, because each regime draws its own. The
+  # manifest therefore records `fit: "all_rows"`, and the cost (the served
+  # model's own accuracy is measured nowhere) is written down in K71.
   fit_seed: 0
 
   # Which measured calibration the served interval comes from. RT, because the
@@ -674,6 +680,8 @@ service:
   # product's declared hit rate is read off RT and its interval should come
   # from the same place. The regime and the seed are recorded in the manifest,
   # so a served interval can always be traced to the run that produced it.
+  # K72. RT stays at validation (K66), so this implies no test number; the
+  # radius was measured on RT's own fit, not on the served one (K71).
   calibration_regime: "RT"
   calibration_variant: "per_bucket"
 

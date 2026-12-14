@@ -2303,6 +2303,169 @@ sonradan "kapatmıştık" diye fazla şey varsayılmasın.
 
 ---
 
+## K71 — Servis fit'i bütün satırlar: "yalnız train + val" kuralı uygulanamaz
+
+**Karar.** `scripts/14_export_service_artifacts.py` servis modelini veri
+setinin **tamamında** fit ediyor. Manifest `fit: "all_rows"` ve yanında bir
+not taşıyor, böylece bir servis tahmini kat dışı sanılamıyor.
+
+**9. aşama planının İP1 maddesi bunun tersini yazıyordu:** *"Servis modeli
+yalnız train + val satırlarında fit edilir; `fold == test` satırları hiçbir
+aşamada girdiye girmez"*, hem de sert bir assert'le. O kural **uygulanamaz**,
+ve bunu kuralın kendisi değil ölçüm söylüyor. 75 bölme dosyasının tamamı
+tarandığında:
+
+| Rejim (tohum 0) | test katı |
+| --- | --- |
+| R1 | 42.503 |
+| R2 | 42.650 |
+| R3 | 68.822 |
+| R4a_gpcr | 122.142 |
+| R4a_kinase | 85.163 |
+| R4a_protease | 39.639 |
+| RT | **8** |
+| D6 | 0 |
+
+Bütün test katlarının **birleşimi 283.353 satır**, yani veri setinin
+**%100'ü**; hiçbir rejimde test olmayan satır sayısı **sıfır**. 13 rejimin
+her biri kendi test katını kendi çiziyor, bir satır R1'de train iken
+R4a_gpcr'de test olabiliyor. "Yalnız train + val" diye bir küme yok; kural
+harfiyen uygulansaydı fit sıfır satırla kalırdı.
+
+**Hatanın kaynağı kayda geçsin:** kural plan v2'ye tek bir bölme dosyası
+(R1: train 198.347 / val 42.503 / test 42.503) okunup "bölme dosyaları tek
+bir `fold` sütunu taşıyor" diye genellenerek yazıldı. Genelleme yanlıştı.
+9. aşamayı yazan oturum uygulanamaz kuralla karşılaşınca `all_rows`'u seçip
+bunu "karar numarası bekleyen seçim" olarak işaretledi; doğru davranış buydu
+ve bu karar onu onaylıyor.
+
+### Kuralın amacı yine de korunuyor
+
+Amaç kilitli testin tahminine sızıntı olmamasıydı. O amaç üç yerden
+korunuyor, ve hiçbiri bu fit'e bağlı değil:
+
+1. **Tezin test sayıları bu fit'ten gelmiyor.** `07_baselines.py`,
+   `08_m0.py` ve `09_m1.py` kendi rejimlerinin train katında fit edip test
+   katını skorluyor. Servis fit'i ayrı bir artefakt ve hiçbir tez sayısı
+   üretmiyor.
+2. **Sinyal 2 kat dışı olmak zorunda, ve betik bunu reddederek zorluyor.**
+   `14_export_service_artifacts.py` hedef güvenilirliğini kendisi
+   hesaplamıyor: `target_reliability.parquet` yoksa
+   `"signal 2 has to be out of fold and cannot be computed here"` diyip
+   duruyor.
+3. **Aralık servis fit'inin artıklarından gelmiyor.** Yarıçap RT'nin
+   ölçülmüş kalibrasyonundan okunuyor (K72). Bütün satırlarda fit edilmiş
+   bir modelin kendi artıklarından yarıçap üretmek, kalibrasyonun bütün
+   anlamını yok ederdi.
+
+### Bedeli, açıkça
+
+**Dağıtılan modelin kendi isabeti hiçbir yerde ölçülmüyor.** Tezdeki her
+başarım sayısı başka bir fit'e ait; bu fit onlardan daha çok satır görüyor,
+dolayısıyla "muhtemelen daha iyi" ama ölçülmemiş. Servis edilen aralığın
+kapsaması da başka bir fit üzerinde ölçüldü (K72). Ürünün hiçbir ekranı bu
+fit için bir başarım sayısı ilan etmiyor; ilan edilen oran RT'den okunuyor ve
+model kartı her sayının hangi kümeden geldiğini yazıyor.
+
+### Değerlendirilip bırakılanlar
+
+- **Tek bir rejimin test katını dışlamak.** RT'ninki 8 satır, yani fiilen
+  hiçbir şey dışlamaz. R1'inki 42.503 satır, ama o zaman da servis modelinin
+  kendi sayısı olmuyor: R1'in test sayıları train katında fit edilmiş bir
+  modeli anlatıyor, servis modeli train + val'de fit edilmiş olurdu. Bedel
+  ödenir, karşılığı alınmaz.
+- **Servis için yeni, ayrı bir dilim ayırmak.** Veriden kalıcı olarak kesip
+  atmak gerekirdi ve çıkan sayı tezdeki hiçbir sayıyla karşılaştırılabilir
+  olmazdı.
+- **Ölçülmüş fit'lerden birini servis etmek** (örneğin R1 train'de fit
+  edilmiş M0). O zaman ürün, verinin elverdiğinden ölçülebilir biçimde kötü
+  bir model dağıtırdı; karşılığında elde edilen tek şey, zaten tezde duran
+  bir sayıyı ürün sayfasına da yazabilmek olurdu.
+
+**Nerede / Where:** bu kayıt; `scripts/14_export_service_artifacts.py`
+(modül başlığı ve `main`), `src/dti/artifacts.py` (`_manifest_for`,
+`load_bundle`), `docs/03_servis.md`, `config/config.yaml: service:`,
+K69 (servis modeli M0), K72 (servis edilen aralık), K27 (iddia sınırı)
+
+
+---
+
+## K72 — Servis edilen aralık RT'nin kalibrasyonundan geliyor
+
+**Karar.** `service.calibration_regime: "RT"`, `calibration_variant:
+"per_bucket"`. Servis edilen güven aralığının yarıçapı RT koşusunun ölçülmüş
+kova-koşullu kalibrasyonundan okunuyor; rejim, varyant ve tohum manifest'e
+yazılıyor, yani servis edilen bir aralık onu üreten koşuya kadar
+izlenebiliyor.
+
+**Gerekçe.** Zamansal bölme bu projede dağıtıma en yakın ölçüm: ürün yarın
+yeni ölçülecek bir çifti tahmin ediyor, RT de tam olarak bunu taklit ediyor.
+Ürünün ilan edilen isabet oranı zaten RT'den okunuyor; aralığın da aynı
+yerden gelmesi, ekranda yan yana duran iki sayının aynı koşuyu anlatması
+demek.
+
+**K66 ile tutarlı.** K66 RT'yi doğrulamada bıraktı, yani buradaki kalibrasyon
+bir **doğrulama** ölçümü; servis edilen aralık hiçbir test sayısı ima
+etmiyor. Kilitli test açıldığında RT'nin test sayısı üretilmeyecek, dolayısıyla
+bu yarıçap da değişmeyecek.
+
+**Tohum yayılımı yarıçapa katılmıyor** (`confidence:` bunu yasaklıyor):
+yarıçap servis edilen modelin kendi tohumundan geliyor, öbür tohumlarınki
+manifest'te bağlam olarak duruyor. Tohumlar arası yayılımı yarıçapa eklemek,
+ölçülmemiş bir belirsizliği ölçülmüş gibi göstermek olurdu.
+
+**Açık boşluk.** Yarıçap RT'nin kendi fit'i üzerinde ölçüldü; servis edilen
+model bütün satırları gören başka bir fit (K71). Beklenen yön, tanıdık
+kovalarda muhafazakâr olması: daha çok veri gören modelin hatası daha küçük
+olmalı, yarıçap da o hatayı fazlasıyla kapsamalı. **Beklenti bir garanti
+değildir** ve bu kayıt onu garanti diye sunmuyor.
+
+**Değerlendirilip bırakılanlar.** R1'in kalibrasyonu (rastgele bölme
+dağıtımı değil, en iyi hâli taklit eder); `pooled` varyantı (havuzlanmış
+yarıçap, yeni kimya kovasını tam da uyarması gereken yerde saklar — K65);
+yarıçapı servis fit'inin artıklarından yeniden hesaplamak (K71'in kendi
+gerekçesi bunu yasaklıyor).
+
+**Nerede / Where:** bu kayıt; `config/config.yaml: service.calibration_regime`,
+`scripts/14_export_service_artifacts.py::calibration_block`,
+`src/dti/artifacts.py` (`Bundle.radius_for`), `docs/03_servis.md`,
+K65 (kova-koşullu kalibrasyon), K66 (RT doğrulamada), K71 (servis fit'i)
+
+
+---
+
+## K73 — joblib 1.6.0'a sabitlendi, ve paket sürümü manifest'te duruyor
+
+**Karar.** `requirements.txt` ve `requirements-service.txt` joblib'i
+**1.6.0**'a sabitliyor. Paketin manifest'i yazan joblib'in sürümünü
+(`joblib_version`) taşıyor ve `load_bundle` okuyan joblib'in `major.minor`
+sürümü tutmuyorsa paketi okunabilir bir hatayla reddediyor.
+
+**Sorun.** 9. aşama her iki dosyada joblib'i `1.4.2`'ye sabitlemişti,
+gerekçesi de yazılıydı: paketin model dosyası bir joblib dump'ı, yani sürüm
+paket biçiminin parçası. Ama ölçüm venv'inde **1.6.0** kurulu. Paket burada
+1.6.0 ile üretilip imajda 1.4.2 ile okunsaydı, hata okunabilir bir mesaj
+yerine ham bir unpickle hatası olarak çıkardı — `BUNDLE_VERSION` yerleşimi
+denetliyor, joblib'in dump biçimini değil.
+
+**Yön neden yukarı.** Pin'i 1.4.2'de bırakıp venv'i düşürmek, **kilitli test
+açılmadan önce ölçüm ortamını değiştirmek** olurdu. Bu projede ölçüm ortamı
+test açılana kadar olduğu gibi kalıyor; o yüzden değişen taraf pin oldu, venv
+değil. joblib 1.6.0 dağıtım imajına da kuruluyor, iki taraf artık aynı sürümü
+yazıp okuyor.
+
+**Neden `major.minor`, tam eşitlik değil.** Yama sürümleri dump biçimini
+değiştirmiyor; 1.4 ile 1.6 arasındaki fark ise bu denetimin var olma sebebi.
+Paket her zaman yeniden üretilebilir bir türev olduğu için sıkı olmanın
+maliyeti düşük: reddedilen paket yeniden export edilir.
+
+**Nerede / Where:** bu kayıt; `requirements.txt`, `requirements-service.txt`,
+`src/dti/artifacts.py` (`_manifest_for`, `load_bundle`),
+`tests/test_service.py`, K69 (servis modeli M0, tek joblib)
+
+
+---
+
 ## Açık sorular / Open questions
 
 - **Tez formatı.** Bölümün zorunlu şablonu henüz verilmedi. Geldiğinde K5
