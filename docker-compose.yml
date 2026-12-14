@@ -6,7 +6,10 @@
 # What has to exist first: the bundle. Run
 # `python scripts/14_export_service_artifacts.py` once on a machine that has
 # the data, and data/service/ fills with the eight files src/dti/artifacts.py
-# expects. Without it the container still starts and /health answers
+# requires, plus diseases.parquet when scripts/15_pull_disease_layer.py has
+# been run (optional: without it the product serves every prediction it would
+# anyway, and /api/diseases says the layer is absent). Without the bundle the
+# container still starts and /health answers
 # ready: false -- a readable failure instead of a crash on a projector.
 #
 # Build this the day BEFORE the defence, not on the morning of it: the build
