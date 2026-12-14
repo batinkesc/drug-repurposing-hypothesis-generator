@@ -156,11 +156,32 @@ def _resolve_smiles(bundle: Bundle, request: ViewARequest) -> str:
 
 @app.get("/health")
 def health() -> dict[str, Any]:
-    """Whether the service can answer, and what it is serving."""
+    """Whether the service can answer, and what it is serving.
+
+    Answers 200 whatever is wrong. This endpoint's whole job is to be
+    readable on a projector, and a stack trace is not: a 500 here says only
+    that something broke, while `ready: false` with the reason says which
+    thing and often what to do about it.
+
+    It catches more than `BundleError` because the failures that actually
+    happen are wider than that class. The image once started cleanly and
+    then threw `OSError: libgomp.so.1: cannot open shared object file` at
+    the first request, because LightGBM needs a system library the slim
+    Python image does not carry. That is exactly the kind of thing this
+    endpoint should name rather than hide behind a 500.
+    """
     try:
         bundle = get_bundle()
     except BundleError as error:
         return {"ready": False, "reason": str(error)}
+    except Exception as error:  # noqa: BLE001 -- see the docstring
+        # Only here. Every other endpoint still lets an unexpected error
+        # surface, because a silent wrong answer is worse than a loud 500.
+        return {
+            "ready": False,
+            "reason": f"{type(error).__name__}: {error}",
+            "reason_kind": "unexpected",
+        }
     return {
         "ready": True,
         "model": bundle.manifest["model"],

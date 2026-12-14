@@ -62,7 +62,7 @@ a research and teaching triage tool, not clinical decision support.
 
 **Veri seti:** 283.353 hedef–bileşik çifti, 565 hedef, 190.339 molekül, 5
 protein ailesi, pChEMBL ortanca 6,92.
-**Test:** 328 test geçiyor.
+**Test:** 330 test geçiyor.
 
 ### Modelleme sonuçları / Modelling results
 
@@ -289,7 +289,7 @@ python scripts/11_rt_split.py
 config/          config.yaml (tüm eşikler, gerekçeleriyle), families.yaml
 src/dti/         kütüphane kodu
 scripts/         numaralı hat aşamaları, sırayla çalıştırılır
-tests/           328 test — havuzlama, benzerlik, bölme, metrik, konformal, servis
+tests/           330 test — havuzlama, benzerlik, bölme, metrik, konformal, servis
 data/            indirilen ve türetilen veri — depoya girmez (.gitignore)
 reports/tables/  tezdeki tablolar (TR/EN)
 api/             aşama 9 servisi (FastAPI, M0 — torch yok)

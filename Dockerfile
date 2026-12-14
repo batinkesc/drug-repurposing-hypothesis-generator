@@ -40,6 +40,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+# LightGBM links against OpenMP and python:slim does not carry it. Without
+# this the image builds, starts, and then throws
+# `OSError: libgomp.so.1: cannot open shared object file` at the first
+# request that touches the model -- i.e. all of them. It is a system library,
+# so pip cannot supply it and requirements-service.txt cannot record it.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+
 # Only the runtime pins. See requirements-service.txt for why this is not
 # requirements.txt.
 COPY requirements-service.txt ./

@@ -832,3 +832,51 @@ def test_the_response_never_blends_the_score_with_the_prediction(disease_client)
 
     for forbidden in ("prediction", "combined", "overall", "pchembl", "rank_score"):
         assert not any(forbidden in key for key in keys), forbidden
+
+
+def test_health_names_an_unexpected_failure_instead_of_throwing(monkeypatch):
+    """The image once started clean and then threw OSError on every request.
+
+    LightGBM links against OpenMP and python:slim does not carry it, so
+    `load_bundle` raised `OSError: libgomp.so.1: ...` -- not a BundleError.
+    /health answered 500, which on a projector says only that something
+    broke. It has to name the thing.
+    """
+    from fastapi.testclient import TestClient
+
+    import api.main as main
+
+    main.get_bundle.cache_clear()
+
+    def explode():
+        raise OSError("libgomp.so.1: cannot open shared object file")
+
+    monkeypatch.setattr(main, "get_bundle", explode)
+    with TestClient(main.app) as client:
+        response = client.get("/health")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["ready"] is False
+    assert body["reason_kind"] == "unexpected"
+    assert "libgomp" in body["reason"]
+
+
+def test_a_missing_bundle_still_reads_as_a_bundle_problem(bundle_dir, monkeypatch):
+    """The widened catch must not swallow the case it already handled well."""
+    from fastapi.testclient import TestClient
+
+    import api.main as main
+
+    main.get_bundle.cache_clear()
+
+    def explode():
+        raise BundleError("no service bundle at /app/data/service; run scripts/14_...")
+
+    monkeypatch.setattr(main, "get_bundle", explode)
+    with TestClient(main.app) as client:
+        body = client.get("/health").json()
+
+    assert body["ready"] is False
+    assert "reason_kind" not in body, "a bundle problem is not 'unexpected'"
+    assert "14_" in body["reason"]
