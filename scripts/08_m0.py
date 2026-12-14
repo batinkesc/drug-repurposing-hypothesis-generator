@@ -11,6 +11,12 @@ Same two rules as the baselines:
   explicit unlock flag.
 * **Refitted per regime**, on that regime's training rows only.
 
+* **On R4's test layer M0 is fitted twice (K68).** M1 stops early on one
+  whole training family there, so it trains on three families. "M0" keeps
+  all four (comparable with validation); "M0_matched" is refitted on exactly
+  M1's fitting rows, from the same `inner.stopping_split` call, and is the
+  paired comparison.
+
 And one more: **M0 is untuned.** Its parameters are fixed in the config, with
 no early stopping and no search, because both would have to read the
 validation set that M0 is scored on. The baselines are untuned for the same
@@ -25,6 +31,7 @@ Usage::
     python scripts/08_m0.py
     python scripts/08_m0.py --regimes R1 R3 --seeds 0
     python scripts/08_m0.py --report-only
+    python scripts/08_m0.py --test --unlock-test-set-i-mean-it
 """
 
 from __future__ import annotations
@@ -41,6 +48,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from dti.classical import build_design_matrix, fit_gbm  # noqa: E402
 from dti.config import REPO_ROOT, load_config  # noqa: E402
+from dti.inner import family_codes, inner_grouping_for, stopping_split  # noqa: E402
 from dti.metrics import aggregate_seeds, evaluate  # noqa: E402
 from dti.runs import (  # noqa: E402
     calibration_section,
@@ -50,8 +58,85 @@ from dti.runs import (  # noqa: E402
     merge_runs,
 )
 
+def needs_matched_refit(regime: str, fold: str, settings: dict) -> bool:
+    """Whether K68's second, M1-matched M0 fit applies to this split."""
+    matched = settings.get("matched_refit") or {}
+    return fold in matched.get("folds", ()) and any(
+        regime.startswith(prefix) for prefix in matched.get("regimes", ())
+    )
+
+
+def matched_fit_rows(
+    regime: str,
+    fold: str,
+    seed: int,
+    train_rows: np.ndarray,
+    families: np.ndarray,
+    head: dict,
+) -> tuple[np.ndarray, np.ndarray, str]:
+    """M1's (fitting, stopping) rows for this split, and the grouping used.
+
+    The same `stopping_split` call `09_m1.py` makes, with the same seed and the
+    same test-layer grouping. Only the family key is supplied: a matched
+    regime whose grouping needs anything else is refused, not approximated.
+    """
+    grouping = inner_grouping_for(regime, head, fold)
+    groups = {"family": family_codes(families)}
+    if grouping not in ("random", *groups):
+        raise SystemExit(
+            f"{regime}: matched M0 refit needs inner grouping {grouping!r}, "
+            "which 08_m0.py does not build; only 'family' is supported (K68)"
+        )
+    fit_rows, stop_rows = stopping_split(train_rows, groups, grouping, head, seed)
+    return fit_rows, stop_rows, grouping
+
+
+def matched_section(runs: pd.DataFrame) -> list[str]:
+    """Four-family M0 next to three-family M0, where K68 produced both."""
+    if "model" not in runs.columns:
+        return []
+    matched = runs[runs["model"] == "M0_matched"]
+    if matched.empty:
+        return []
+    plain = runs[runs["model"] == "M0"]
+    lines = [
+        "",
+        "## R4 test katmanı: üç aileli M0 (K68)",
+        "",
+        "M1'in R4 test katmanındaki durdurma kümesi bütün bir eğitim ailesi,",
+        "yani M1 üç aileyle eğitiliyor. `M0_matched` aynı fit satırlarında",
+        "yeniden fit edilen M0 — M1 ile **eşleşmiş** karşılaştırma bu",
+        "(`11_m1.md`). `M0` dört aileli olan, doğrulamayla kıyaslanabilir.",
+        "`3−4` kolonu bir aileyi kaybetmenin M0'a maliyeti, tohum tohum.",
+        "",
+        "| Rejim | M0 (4 aile) | M0_matched (3 aile) | 3−4 | durdurma aileleri |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+    for regime in sorted(matched["regime"].unique()):
+        three = matched[matched["regime"] == regime]
+        four = plain[plain["regime"] == regime]
+        stops = (
+            ", ".join(sorted(set(three["stop_family"].dropna().astype(str))))
+            if "stop_family" in three.columns
+            else "—"
+        )
+        lines.append(
+            f"| {regime} | "
+            + (f"{four['rmse'].mean():.3f}" if not four.empty else "—")
+            + f" | {three['rmse'].mean():.3f} | "
+            + (paired_rmse_cell(three, four) if not four.empty else "—")
+            + f" | {stops or '—'} |"
+        )
+    return lines
+
+
 def write_report(runs: pd.DataFrame, baselines: pd.DataFrame | None, config) -> Path:
     settings = config["models"]["m0_classical"]
+    all_runs = runs
+    if "model" in runs.columns:
+        # The main table is the plain M0; M0_matched gets its own section, or
+        # the two would be averaged into a number that is neither.
+        runs = runs[runs["model"] == "M0"]
     params = settings["params"]
     lines = [
         "# M0 — klasik rakip / the classical rival",
@@ -148,6 +233,8 @@ def write_report(runs: pd.DataFrame, baselines: pd.DataFrame | None, config) -> 
             else None
         ),
     )
+
+    lines += matched_section(all_runs)
 
     lines += [
         "",
@@ -266,7 +353,10 @@ def main() -> int:
     splits = discover_splits(config.path("splits"), args.regimes, args.seeds)
     if not splits:
         raise SystemExit("no split files matched")
-    params = dict(config["models"]["m0_classical"]["params"])
+    settings = config["models"]["m0_classical"]
+    params = dict(settings["params"])
+    head = config["models"]["m1_frozen_lm"]["head"]
+    families = data["family"].to_numpy()
     print(f"\nFitting M0 on {len(splits)} splits, scoring on `{fold}`")
 
     records = []
@@ -292,15 +382,49 @@ def main() -> int:
                 "regime": regime,
                 "seed": seed,
                 "model": "M0",
+                "fold": fold,
                 "n_train": len(train_rows),
                 "n_eval": len(eval_rows),
                 **metrics,
             }
         )
+        matched_note = ""
+        if needs_matched_refit(regime, fold, settings):
+            fit_rows, stop_rows, grouping = matched_fit_rows(
+                regime, fold, seed, train_rows, families, head
+            )
+            matched_model = fit_gbm(X[fit_rows], y[fit_rows], params, seed=seed)
+            matched_metrics = evaluate(
+                y[eval_rows],
+                np.asarray(matched_model.predict(X[eval_rows])),
+                include_rmse_variants=True,
+                seed=seed,
+            )
+            stop_family = (
+                str(families[stop_rows[0]]) if grouping == "family" else None
+            )
+            records.append(
+                {
+                    "regime": regime,
+                    "seed": seed,
+                    "model": "M0_matched",
+                    "fold": fold,
+                    "inner_grouping": grouping,
+                    "stop_family": stop_family,
+                    "n_train": len(fit_rows),
+                    "n_stop": len(stop_rows),
+                    "n_eval": len(eval_rows),
+                    **matched_metrics,
+                }
+            )
+            matched_note = (
+                f"  matched {matched_metrics['rmse']:.3f} "
+                f"(stop {stop_family}, {len(stop_rows) / len(train_rows):.0%})"
+            )
         elapsed = time.perf_counter() - started
         print(
             f"  {i}/{len(splits)}  {regime} seed {seed}  "
-            f"rmse {metrics['rmse']:.3f}  "
+            f"rmse {metrics['rmse']:.3f}{matched_note}  "
             f"({elapsed / 60:.1f} min, ~{elapsed / i * (len(splits) - i) / 60:.0f} left)",
             flush=True,
         )
@@ -310,8 +434,9 @@ def main() -> int:
     out = write_report(runs, baselines, config)
 
     print("\n  M0 vs the best baseline (mean RMSE over seeds):")
-    for regime in sorted(runs["regime"].unique()):
-        m0 = runs.loc[runs["regime"] == regime, "rmse"].mean()
+    plain = runs[runs["model"] == "M0"]
+    for regime in sorted(plain["regime"].unique()):
+        m0 = plain.loc[plain["regime"] == regime, "rmse"].mean()
         if baselines is None:
             print(f"    {regime:<24} {m0:.3f}")
             continue

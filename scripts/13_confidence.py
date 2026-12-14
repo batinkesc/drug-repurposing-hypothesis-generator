@@ -121,6 +121,10 @@ def recorded_rmse(runs: pd.DataFrame | None, regime: str, seed: int) -> float:
     if runs is None:
         return float("nan")
     match = runs[(runs["regime"] == regime) & (runs["seed"] == seed)]
+    if "model" in match.columns and (match["model"] == "M0_matched").any():
+        # K68: m0_runs can hold a second, three-family M0 per split; the refit
+        # here reproduces the plain one.
+        match = match[match["model"] != "M0_matched"]
     return float(match["rmse"].iloc[0]) if len(match) else float("nan")
 
 

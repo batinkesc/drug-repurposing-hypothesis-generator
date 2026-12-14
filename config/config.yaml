@@ -361,6 +361,16 @@ models:
     # a validation set, and validation is what M0 is scored on. M0 is therefore
     # untuned exactly like B1-B3, and that is reported with its results: if M0
     # beat M1, a fair rematch would mean tuning both.
+    #
+    # K68: on the TEST layer, for these regimes, M0 is fitted a second time on
+    # exactly M1's fitting rows (`inner.stopping_split`, same seed, same
+    # `inner_grouping_test`), and recorded as model "M0_matched". Same 600
+    # trees; the stopping rows are simply not used, since M0 does not stop.
+    # The four-family "M0" row is kept and reported too: it is the one
+    # comparable with validation, "M0_matched" is the one paired with M1.
+    matched_refit:
+      folds: ["test"]
+      regimes: ["R4"]
     params:
       objective: "regression"       # L2, same loss as M1
       n_estimators: 600
@@ -449,9 +459,10 @@ models:
         # scores better, and both runs are kept --
         # `m1_runs_superseded_r4_target_inner.parquet` holds the first one.
         #
-        # When R4's TEST fold is opened it is out-of-family, so its stopping
-        # set should be grouped. That is a separate decision, to be written
-        # down before the test set is opened and not inferred from here.
+        # This entry is for the VALIDATION layer only. R4's test fold is
+        # out-of-family, so its stopping set is a whole family -- see
+        # `inner_grouping_test` below (K68, written before the test set was
+        # opened).
         R4: "random"
         # RT's validation fold is the latest years of the training period, so
         # the stopping set is the latest years of the FITTING period: a third
@@ -463,6 +474,21 @@ models:
         # the target stay in training through their other pairs, so it is
         # R1-like and a random inner split is the faithful mirror.
         D6: "random"
+      # The TEST layer, laid over `inner_grouping`: a regime named here uses
+      # this grouping when `--test` is scored, every other regime keeps its
+      # validation grouping (R1-R3 build val and test the same way). Same rule
+      # as above, applied to the layer that is actually scored (K68):
+      #
+      # R4's test fold is a whole held-out family, so the stopping set is one
+      # whole TRAINING family, drawn with default_rng(seed) -- exactly one
+      # (`inner_split(mode="one_group")`), never topped up to
+      # `inner_val_fraction`. A family is ~a quarter of the training rows, not
+      # a tenth; K68 accepts that deviation rather than splitting a family.
+      # M1 is then trained on three families, so M0 is refitted on the same
+      # fitting rows (`m0_classical.matched_refit`) and the paired comparison
+      # is the three-family one.
+      inner_grouping_test:
+        R4: "family"
 
   m2_partial_finetune:
     unfreeze_chem_last_n_layers: 2

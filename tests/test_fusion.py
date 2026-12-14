@@ -358,15 +358,14 @@ def test_an_unconfigured_regime_raises():
         grouping_for("RX", {"R1": "random"})
 
 
-def test_row_groups_tolerates_a_missing_temporal_key():
+def test_row_groups_tolerates_a_missing_temporal_key(tmp_path):
     """RT's year file does not exist until 11_rt_split.py has run; the other
-    groupings must still load."""
-    from dti.config import load_config
-
-    config = load_config()
-    groups = row_groups(
-        config.path("interim"), np.array([0, 1]), np.array([0, 1])
-    )
-    assert set(groups) == {"random", "compound", "target", "temporal"}
+    groupings must still load. Synthetic cluster files, so this runs on a
+    machine where the pipeline has not (the family key: tests/test_inner.py)."""
+    np.save(tmp_path / "compound_clusters.npy", np.array([3, 4]))
+    np.save(tmp_path / "target_clusters.npy", np.array([5, 6]))
+    groups = row_groups(tmp_path, np.array([0, 1]), np.array([0, 1]))
+    assert set(groups) == {"random", "compound", "target", "temporal", "family"}
     assert groups["random"] is None
+    assert groups["temporal"] is None
     assert len(groups["compound"]) == 2

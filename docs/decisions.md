@@ -2206,9 +2206,29 @@ yakaya bölmek yapılmayacak tek şey.
    doğrulama↔test kıyası bozulur. Bırakıldı, ama **eşlenmiş rövanşın** doğal
    biçimi bu.
 
-**Nerede / Where:** bu kayıt; `config.yaml: m1_frozen_embeddings.inner_grouping`
-(R4 test girdisi eklenecek), `src/dti/fusion.py::inner_split`,
-`src/dti/splits.py::split_r4a`, K61 (R4 iç bölme hatası)
+### Uygulama notu (14 Aralık 2026, test açılmadan önce)
+
+Tablodaki mod satırı uygulamada **`grouped` değil `one_group`** oldu, ve
+bu kararın kendisini korumak için. `grouped`, `inner_val_fraction`'a ulaşana
+kadar grup almaya devam ediyor; eğitim ailelerinden biri %10'un altındaysa
+(nükleer reseptörler öyle) ve ilk o çekilirse, ikinci bir aile de durdurma
+kümesine giriyor — M1 bazı tohumlarda iki, bazılarında üç aileyle eğitilmiş
+olurdu. Kararın yazdığı şey "eğitim ailelerinden **biri**"; `one_group`
+tam olarak bir aileyi `default_rng(seed)` ile seçiyor ve kesri yok sayıyor.
+`tests/test_inner.py` `grouped`'ın bu hatayı gerçekten yaptığını da
+gösteriyor.
+
+Eşleşmiş M0 `m0_runs.parquet`'e `model = "M0_matched"` olarak yazılıyor;
+dört aileli satır `"M0"` olarak kalıyor. İki satırın fit kümesi aynı
+fonksiyondan (`inner.stopping_split`) geliyor, M1'inki de; test bunu dizi
+eşitliğiyle sabitliyor.
+
+**Nerede / Where:** bu kayıt; `config.yaml:
+models.m1_frozen_lm.head.inner_grouping_test` ve
+`models.m0_classical.matched_refit`, `src/dti/inner.py`
+(`inner_split(mode="one_group")`, `inner_grouping_for`, `stopping_split`),
+`scripts/08_m0.py`, `scripts/09_m1.py`, `src/dti/splits.py::split_r4a`,
+`tests/test_inner.py`, K61 (R4 iç bölme hatası)
 
 
 ---

@@ -34,7 +34,7 @@ regime is grouped.** Stopping on the regime's own validation set would score
 the model on the data that chose it, and would hand M1 an advantage that
 B1-B3 and M0 never had. So a tenth of the training rows are held back, and
 they are held back **by group**: compound clusters in R2, target clusters in
-R3 and R4, random rows in R1.
+R3, random rows in R1 (R4 below).
 
 The grouping matters more than it looks. With a random inner split in R3, the
 inner set would contain the same targets as training, so it would keep
@@ -43,10 +43,13 @@ early stopping would select the most memorising model available, in the one
 regime where memorising is the failure being measured. The grouped inner
 split asks the same question the regime asks.
 
-R4 is an approximation, stated as one: its outer split holds out a family, and
-the matching inner split would have to hold out a second family -- leaving M1
-trained on three families while M0 and the baselines had four. Target clusters
-within the training families are the closest signal that does not handicap M1.
+R4 depends on the layer being scored. Its validation fold is random rows from
+the training families, so its validation-time stopping set is random rows
+(K61). Its test fold is a whole family, so its test-time stopping set is a
+whole training family (K68) -- which leaves M1 trained on three families, and
+is why `08_m0.py` fits M0 a second time on the same three (`M0_matched`):
+the handicap is shared and the comparison stays paired. The rows come from
+`inner.stopping_split`, the one function both scripts call.
 
 **3. Nothing is tuned.** Widths, dropout, learning rate, batch size and the
 patience come from `config.yaml` and were fixed before this ran, exactly as
@@ -64,11 +67,22 @@ stopping on the same inner split.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
-
 import numpy as np
 import torch
 from torch import nn
+
+# The inner split lives in a torch-free module so that `08_m0.py` can build
+# the exact fitting set M1 trains on (K68) without importing torch. The names
+# are re-exported here because every M1 script imports them from `fusion`.
+from dti.inner import (  # noqa: F401
+    INNER_MODES,
+    family_codes,
+    grouping_for,
+    inner_grouping_for,
+    inner_split,
+    row_groups,
+    stopping_split,
+)
 
 # A dimension that does not vary among the training rows carries no
 # information; dividing by its (zero) spread would produce NaN, so it is left
@@ -169,80 +183,6 @@ class FusionHead(nn.Module):
 
     def forward(self, molecule: torch.Tensor, protein: torch.Tensor) -> torch.Tensor:
         return self.net(torch.cat([molecule, protein], dim=1)).squeeze(-1)
-
-
-def inner_split(
-    rows: np.ndarray,
-    groups: np.ndarray | None,
-    fraction: float,
-    seed: int,
-    mode: str = "grouped",
-) -> tuple[np.ndarray, np.ndarray]:
-    """Split training rows into a fitting set and an early-stopping set.
-
-    `groups` holds one group id per row; whole groups go to one side or the
-    other, so the stopping set contains compounds or targets the fitted model
-    has not seen. `None` means split rows at random, which is only correct for
-    R1, where the outer split is random too.
-
-    `mode="trailing"` reads `groups` as an **ordered** key and holds out the
-    highest values rather than a random selection. That is what RT needs: its
-    validation fold is the latest years of the training period, so the
-    stopping set has to be the latest years of the fitting period -- a third
-    temporal cut, giving fit < stop < val < test. A random inner split would
-    stop the model when it stopped improving on the same period it trains on,
-    which is the error K61 found in R4, and the report's `iç−doğ` self-check
-    would show it again.
-
-    Groups are taken until the target row fraction is reached, so the realised
-    fraction is approximate -- group sizes are very uneven and forcing an exact
-    fraction would mean splitting a group across both sides, which is the one
-    thing this must not do.
-    """
-    rng = np.random.default_rng(seed)
-    if mode == "trailing":
-        if groups is None:
-            raise ValueError("trailing mode needs an ordered key")
-        row_keys = groups[rows]
-        keys, counts = np.unique(row_keys, return_counts=True)
-        wanted = len(rows) * fraction
-        taken, held = 0, []
-        for key, count in zip(keys[::-1], counts[::-1]):
-            if taken >= wanted:
-                break
-            held.append(key)
-            taken += int(count)
-        if not held:
-            raise ValueError("no key values held out; is the fraction zero?")
-        in_stop = np.isin(row_keys, held)
-        return rows[~in_stop], rows[in_stop]
-
-    if mode not in ("grouped", "random"):
-        raise ValueError(f"unknown inner split mode {mode!r}")
-
-    if groups is None:
-        shuffled = rng.permutation(rows)
-        cut = max(1, int(round(len(rows) * fraction)))
-        return shuffled[cut:], shuffled[:cut]
-
-    row_groups = groups[rows]
-    unique, counts = np.unique(row_groups, return_counts=True)
-    if len(unique) < 2:
-        raise ValueError("need at least two groups to hold one out")
-
-    sizes = {int(g): int(c) for g, c in zip(unique, counts)}
-    shuffled = rng.permutation(unique)
-    wanted = len(rows) * fraction
-    held: list[int] = []
-    taken = 0
-    for group in shuffled:
-        if taken >= wanted:
-            break
-        held.append(int(group))
-        taken += sizes[int(group)]
-
-    in_stop = np.isin(row_groups, held)
-    return rows[~in_stop], rows[in_stop]
 
 
 @dataclass
@@ -362,55 +302,6 @@ def train_head(
     )
 
 
-# Each inner grouping and the `inner_split` mode it implies. One table, used
-# by every script that fits M1: `09_m1.py` gained "temporal" for RT and
-# `10_diagnostics.py` did not, which crashed with a KeyError only once RT was
-# diagnosed -- the third time duplicated orchestration has drifted in this
-# project.
-INNER_MODES = {
-    "random": "random",
-    "compound": "grouped",
-    "target": "grouped",
-    "temporal": "trailing",
-}
-
-
-def grouping_for(regime: str, mapping: dict) -> str:
-    """Which inner grouping this regime uses, matched on the longest prefix.
-
-    `R4a_gpcr` and `R4b_protease` both pick up the `R4` rule. An unconfigured
-    regime raises rather than falling through to a random split -- the one
-    failure mode that would quietly undo a regime's design.
-    """
-    for prefix in sorted(mapping, key=len, reverse=True):
-        if regime.startswith(prefix):
-            return mapping[prefix]
-    raise KeyError(
-        f"no inner grouping configured for regime {regime!r}; add it to "
-        "models.m1_frozen_lm.head.inner_grouping"
-    )
-
-
-def row_groups(
-    interim: "Path", compound_index: np.ndarray, target_index: np.ndarray
-) -> dict[str, np.ndarray | None]:
-    """Per-row group ids for every inner grouping the config can name.
-
-    The compound and target cluster files are the same ones the splits
-    themselves were built from, so the inner split groups rows exactly the way
-    the outer split did rather than by a second, almost-identical clustering.
-    `temporal` is RT's first-reporting year and is absent until
-    `11_rt_split.py` has run.
-    """
-    years = interim / "rt_row_years.npy"
-    return {
-        "random": None,
-        "compound": np.load(interim / "compound_clusters.npy")[compound_index],
-        "target": np.load(interim / "target_clusters.npy")[target_index],
-        "temporal": np.load(years) if years.exists() else None,
-    }
-
-
 def fit_for_split(
     *,
     molecule_table: np.ndarray,
@@ -426,6 +317,7 @@ def fit_for_split(
     seed: int,
     device: "torch.device",
     inner_mode: str = "grouped",
+    split_rows: tuple[np.ndarray, np.ndarray] | None = None,
 ) -> tuple[TrainResult, "torch.Tensor", "torch.Tensor"]:
     """Everything one split needs: inner split, standardisers, trained head.
 
@@ -437,10 +329,19 @@ def fit_for_split(
 
     Returns the standardised tables alongside the model, because predicting
     needs them and they are specific to this split's statistics.
+
+    `split_rows`, when given, is the (fitting, stopping) pair already computed
+    by `inner.stopping_split`; `groups` and `inner_mode` are then ignored.
+    `09_m1.py` passes it so that the rows M1 fits on come from the very call
+    `08_m0.py` makes for the matched M0 (K68), not from a second call that
+    merely has the same arguments.
     """
-    fit_rows, stop_rows = inner_split(
-        train_rows, groups, head["inner_val_fraction"], seed, mode=inner_mode
-    )
+    if split_rows is not None:
+        fit_rows, stop_rows = split_rows
+    else:
+        fit_rows, stop_rows = inner_split(
+            train_rows, groups, head["inner_val_fraction"], seed, mode=inner_mode
+        )
 
     # Fitted on the fitting rows only, not on all of training: the standardiser
     # is part of the model, so letting it see the early-stopping rows would

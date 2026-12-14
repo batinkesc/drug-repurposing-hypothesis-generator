@@ -39,12 +39,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from dti.config import REPO_ROOT, load_config  # noqa: E402
 from dti.embeddings import load_tables  # noqa: E402
-from dti.fusion import (  # noqa: E402
-    INNER_MODES,
-    fit_for_split,
-    grouping_for,
-    predict,
+from dti.fusion import fit_for_split, predict  # noqa: E402
+from dti.inner import (  # noqa: E402
+    inner_grouping_for,
     row_groups,
+    stopping_split,
 )
 from dti.metrics import aggregate_seeds, evaluate  # noqa: E402
 from dti.runs import (  # noqa: E402
@@ -54,6 +53,108 @@ from dti.runs import (  # noqa: E402
     paired_rmse_cell as paired,
     regimes_with_unseen_targets,
 )
+
+
+GROUPING_NAMES = {
+    "compound": "bileşik kümeleri",
+    "target": "hedef kümeleri",
+    "random": "rastgele satırlar",
+    "temporal": "en son yıllar",
+    "family": "bütün bir eğitim ailesi",
+}
+
+# Turkish locative suffix, which follows how the name is pronounced rather
+# than how it is written: R1 "bir" -> R1'de, R2 "iki" -> R2'de, R3 "üç" and
+# R4 "dört" end voiceless -> R3'te, R4'te, RT "re-te" -> RT'de, D6 "altı" ->
+# D6'da. A single blanket "'te" was wrong for half of them.
+LOCATIVE = {
+    "R1": "'de", "R2": "'de", "R3": "'te", "R4": "'te", "RT": "'de", "D6": "'da",
+}
+
+
+def grouping_summary(mapping: dict) -> str:
+    """Describe the inner grouping from the config rather than from memory.
+
+    The first run's report said "R3 and R4: target clusters" in prose while
+    the config had already been corrected, which is how a document starts
+    lying about the code that generates it.
+
+    Removed in 93c89be while its one call site stayed, so the report could not
+    be written at all; `tests/test_m1_report.py` now calls it.
+    """
+    by_kind: dict[str, list[str]] = {}
+    for regime, kind in sorted(mapping.items()):
+        by_kind.setdefault(kind, []).append(regime)
+    parts = []
+    for kind, regimes in sorted(by_kind.items()):
+        named = [r + LOCATIVE.get(r, "'de") for r in regimes]
+        text = named[0] if len(named) == 1 else ", ".join(named[:-1]) + " ve " + named[-1]
+        parts.append(f"{text} {GROUPING_NAMES.get(kind, kind)}")
+    return ", ".join(parts)
+
+
+def split_m0(m0: pd.DataFrame | None) -> tuple[pd.DataFrame | None, pd.DataFrame | None]:
+    """(four-family M0, M0_matched) out of `m0_runs.parquet`.
+
+    Since K68 the file can hold two M0 rows per (regime, seed). Every
+    existing comparison is against the plain "M0"; reading the file without
+    this filter would average the two and compare M1 with neither.
+    """
+    if m0 is None or "model" not in m0.columns:
+        return m0, None
+    matched = m0[m0["model"] == "M0_matched"]
+    return m0[m0["model"] == "M0"], (matched if not matched.empty else None)
+
+
+def matched_section(runs: pd.DataFrame, matched: pd.DataFrame | None,
+                    m0: pd.DataFrame | None) -> list[str]:
+    """K68's paired table: M1 against the M0 fitted on M1's own fitting rows.
+
+    Printed only where `M0_matched` exists, i.e. R4 on the test layer. Both
+    M0 numbers are shown; the paired one is the three-family column.
+    """
+    if matched is None:
+        return []
+    lines = [
+        "",
+        "## R4 test katmanı: eşleşmiş M0 (K68)",
+        "",
+        "R4'ün test katmanında M1'in durdurma kümesi **bütün bir eğitim",
+        "ailesi**, yani M1 üç aileyle eğitildi. `M0 (3 aile)` aynı fit",
+        "satırlarında yeniden fit edilen M0; **eşleşmiş karşılaştırma bu**.",
+        "`M0 (4 aile)` doğrulama koşullarıyla kıyaslanabilir olan; ikisi de",
+        "raporlanıyor. Farklar tohum tohum, parantezde M1'in kazandığı tohum.",
+        "",
+        "| Rejim | M1 | M0 (3 aile) | M0 (4 aile) | M1−M0 (3 aile) "
+        "| M1−M0 (4 aile) | durdurma aileleri |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for regime in sorted(matched["regime"].unique()):
+        mine = runs[runs["regime"] == regime]
+        pair = matched[matched["regime"] == regime]
+        four = None if m0 is None else m0[m0["regime"] == regime]
+        has_four = four is not None and not four.empty
+        stops = (
+            ", ".join(sorted(set(mine["stop_family"].dropna().astype(str))))
+            if "stop_family" in mine.columns
+            else "—"
+        )
+        lines.append(
+            "| "
+            + " | ".join(
+                [
+                    regime,
+                    f"{mine['rmse'].mean():.3f}" if not mine.empty else "—",
+                    f"{pair['rmse'].mean():.3f}",
+                    f"{four['rmse'].mean():.3f}" if has_four else "—",
+                    paired(mine, pair) if not mine.empty else "—",
+                    paired(mine, four) if has_four and not mine.empty else "—",
+                    stops or "—",
+                ]
+            )
+            + " |"
+        )
+    return lines
 
 
 def epoch_cell(subset: pd.DataFrame, budget: int, agg: dict) -> str:
@@ -198,6 +299,7 @@ def write_report(
 ) -> Path:
     head = config["models"]["m1_frozen_lm"]["head"]
     settings = config["models"]["m1_frozen_lm"]
+    m0, matched = split_m0(m0)
 
     lines = [
         "# M1 — donuk dil modeli gömmeleri + sığ füzyon başlığı",
@@ -229,7 +331,9 @@ def write_report(
         f"ayrılıyor: {grouping_summary(head['inner_grouping'])}. Kural, iç "
         "bölmenin **skorlanan katmanın nasıl kurulduğunu yansıtması**: R2 ve "
         "R3 dışarıda grup bırakıyor, R1 ve R4'ün doğrulama katmanları ise "
-        "eğitim dağılımından rastgele satırlar. Gruplama asıl nokta — R3'te "
+        "eğitim dağılımından rastgele satırlar. Test katmanında "
+        f"{grouping_summary(head.get('inner_grouping_test') or {}) or '—'} "
+        "(K68), çünkü R4'ün test katmanı aile dışı. Gruplama asıl nokta — R3'te "
         "rastgele bir iç bölme, eğitimle aynı hedefleri içerdiği için model "
         "hedefleri ezberlerken de iyileşmeye devam eder ve **en çok "
         "ezberleyen modeli seçerdi**, yani tam olarak ölçülen başarısızlığı.",
@@ -312,6 +416,8 @@ def write_report(
         ]
         lines.append("| " + " | ".join(cells) + " |")
 
+    lines += matched_section(runs, matched, m0)
+
     lines += interpretation()
 
     lines += calibration_section(
@@ -379,7 +485,8 @@ def main() -> int:
     molecule_table, protein_table, compound_index, target_index, pooling = load_tables(
         config, data, pooling
     )
-    groups = row_groups(interim, compound_index, target_index)
+    families = data["family"].to_numpy()
+    groups = row_groups(interim, compound_index, target_index, families=families)
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(
@@ -406,13 +513,18 @@ def main() -> int:
             print(f"  {regime} seed {seed}: no `{fold}` rows, skipped")
             continue
 
-        grouping = grouping_for(regime, head["inner_grouping"])
+        # K68: the test layer can use a different stopping set from
+        # validation (R4: one whole training family instead of random rows).
+        grouping = inner_grouping_for(regime, head, fold)
         if grouping == "temporal" and groups["temporal"] is None:
             raise SystemExit(
                 f"{regime} needs a temporal inner split but "
                 "data/interim/rt_row_years.npy is missing; run "
                 "scripts/11_rt_split.py first"
             )
+        fit_rows, stop_rows = stopping_split(
+            train_rows, groups, grouping, head, seed
+        )
         result, molecule, protein = fit_for_split(
             molecule_table=molecule_table,
             protein_table=protein_table,
@@ -422,11 +534,11 @@ def main() -> int:
             compound_device=compound_device,
             target_device=target_device,
             train_rows=train_rows,
-            groups=groups[grouping],
+            groups=None,
             head=head,
             seed=seed,
             device=device,
-            inner_mode=INNER_MODES[grouping],
+            split_rows=(fit_rows, stop_rows),
         )
         predicted = predict(
             result.model,
@@ -447,6 +559,11 @@ def main() -> int:
                 "model": "M1",
                 "pooling": pooling,
                 "inner_grouping": grouping,
+                "fold": fold,
+                # Which family was the stopping set, when one was (K68).
+                "stop_family": (
+                    str(families[stop_rows[0]]) if grouping == "family" else None
+                ),
                 "n_train": len(train_rows),
                 "n_fit": result.n_fit,
                 "n_stop": result.n_stop,
@@ -473,6 +590,7 @@ def main() -> int:
     runs = merge_runs(runs_path, pd.DataFrame(records), ("regime", "seed", "model"))
     runs.to_parquet(runs_path, index=False)
     out = write_report(runs, m0, baselines, config, pooling)
+    m0, _ = split_m0(m0)
 
     print("\n  M1 vs M0 vs the best baseline (mean RMSE over seeds):")
     for regime in sorted(runs["regime"].unique()):
