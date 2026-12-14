@@ -1,0 +1,38 @@
+# Keep the build context small and the image free of data.
+
+# Data, in every form. The bundle is mounted, never copied in; the rest is
+# 29 GB of ChEMBL and its derivatives.
+data/
+
+# Reports, logs, figures: outputs of the pipeline, not inputs to the service.
+reports/
+
+# The interface's own build output and dependencies. The image builds them
+# itself in stage 1; copying a host build would ship whatever happened to be
+# on that machine.
+web/node_modules/
+web/dist/
+web/.angular/
+
+# Python working files
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+*.egg-info/
+
+# Repository and editor files
+.git/
+.github/
+.vscode/
+.idea/
+
+# Not needed at run time
+tests/
+docs/
+notebooks/
+scripts/
+reports/figures/
+*.md
+!NOTICE.md

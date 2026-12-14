@@ -1,0 +1,238 @@
+<header>
+  <h1>İlaç–hedef hipotez üreteci</h1>
+  <p class="standfirst">
+    Bir molekülün tahmin edilen protein hedeflerini, belirsizlik işaretleri ve
+    ölçülmüş kanıtla birlikte sıralar.
+  </p>
+</header>
+
+<!--
+  The claim limit sits above the search box, not under the table: the user
+  should read what the output is before they read a number, because the
+  sentence changes how the number is meant to be read.
+-->
+@if (limits(); as info) {
+  <section class="limit" role="note">
+    <strong>{{ info.claim_limit }}</strong>
+    <ul>
+      @for (line of info.never_claims; track line) {
+        <li>{{ line }}</li>
+      }
+    </ul>
+    <p class="fine">
+      Çıktı bir <em>tahmin aralığı</em>dır (%{{ info.level * 100 }} düzeyi),
+      güven aralığı değil. {{ info.attribution }}
+    </p>
+  </section>
+}
+
+<section class="search">
+  <label for="query">SMILES ya da ChEMBL molekül kimliği</label>
+  <div class="row">
+    <input
+      id="query"
+      name="query"
+      type="text"
+      [(ngModel)]="query"
+      (keyup.enter)="search()"
+      placeholder="CC(=O)Oc1ccccc1C(=O)O"
+      autocomplete="off"
+    />
+    <button type="button" (click)="search()" [disabled]="busy() || !query.trim()">
+      {{ busy() ? 'Hesaplanıyor…' : 'Hedefleri sırala' }}
+    </button>
+  </div>
+  <p class="fine">
+    Serbest metin ilaç adı desteklenmiyor: bir adı molekule tahminle eşlemek,
+    eksiksiz görünen yanlış bir profil üretir.
+  </p>
+</section>
+
+@if (error(); as message) {
+  <p class="error" role="alert">{{ message }}</p>
+}
+
+@if (result(); as response) {
+  <section class="summary">
+    <h2>Sorgu özeti</h2>
+    <dl>
+      <div>
+        <dt>Kimyasal yenilik</dt>
+        <dd>
+          <span [class]="noveltyClass(response.query.novelty_bucket)">
+            {{ response.query.novelty_bucket }}
+          </span>
+          <span class="fine">
+            eğitim kümesine en yüksek benzerlik
+            {{ response.query.novelty | number: '1.2-2' }}
+          </span>
+        </dd>
+      </div>
+      <div>
+        <dt>Tahmin aralığı</dt>
+        <dd>
+          @if (response.query.interval_certified) {
+            ±{{ response.query.interval_radius | number: '1.2-2' }} pChEMBL
+          } @else {
+            <span class="flag-insufficient">kalibre edilemedi</span>
+            <span class="fine">bu yenilik kovasında yeterli kalibrasyon örneği yok</span>
+          }
+        </dd>
+      </div>
+      <div>
+        <dt>Bilinen hedefler</dt>
+        <dd>{{ response.query.n_known_targets }} / {{ response.query.n_targets }}</dd>
+      </div>
+      <div>
+        <dt>Hedef güvenilirliği</dt>
+        <dd>
+          {{ response.query.reliable_targets }} iyi,
+          {{ response.query.grey_targets }} gri
+        </dd>
+      </div>
+    </dl>
+  </section>
+
+  <section class="results">
+    <div class="sort">
+      <span>Sıralama:</span>
+      @for (axis of response.ranking_axes; track axis) {
+        <button
+          type="button"
+          class="axis"
+          [class.active]="response.sort === axis"
+          (click)="resort(axis)"
+        >
+          {{ axis === 'raw_prediction' ? 'ham tahmin' : 'hedefe göre standart' }}
+        </button>
+      }
+      <span class="fine">
+        İki eksen birlikte gösterilir; aileler arası pChEMBL ortalama farkı 0,72
+        log birim olduğu için ham değerler hedefler arası karşılaştırılamaz.
+      </span>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Hedef</th>
+          <th scope="col">Aile</th>
+          <th scope="col">Ham tahmin</th>
+          <th scope="col">Hedefe göre</th>
+          <th scope="col">Tahmin aralığı</th>
+          <th scope="col">Hedef güvenilirliği</th>
+          <th scope="col">Bilinen</th>
+          <th scope="col"><span class="sr-only">Kanıt</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (row of response.targets; track row.tid) {
+          <tr>
+            <th scope="row">
+              {{ row.pref_name }}
+              <span class="fine">{{ row.target_chembl_id }}</span>
+            </th>
+            <td>{{ row.family }}</td>
+            <td class="num">{{ row.prediction | number: '1.2-2' }}</td>
+            <td class="num">
+              @if (row.standardised !== null) {
+                {{ row.standardised | number: '1.2-2' }}
+              } @else {
+                <span class="fine">yayılım yok</span>
+              }
+            </td>
+            <td class="num">
+              @if (row.interval_certified) {
+                {{ row.interval_low | number: '1.2-2' }} –
+                {{ row.interval_high | number: '1.2-2' }}
+              } @else {
+                <span class="flag-insufficient">kalibre edilemedi</span>
+              }
+            </td>
+            <td>
+              <span [class]="flagClass(row.reliability_flag)">
+                {{ row.reliability_flag }}
+              </span>
+              @if (row.reliability_beat_rate !== null) {
+                <span class="fine">
+                  {{ row.reliability_beat_rate | percent: '1.0-0' }},
+                  {{ row.reliability_n }} kat dışı tahmin
+                </span>
+              }
+            </td>
+            <td>
+              @if (row.known_pair) {
+                <span class="known">ölçülmüş</span>
+                <span class="fine">
+                  {{ row.known_pchembl | number: '1.2-2' }}
+                  @if (row.known_action_type) {
+                    · {{ row.known_action_type }}
+                  }
+                </span>
+              } @else {
+                <span class="fine">—</span>
+              }
+            </td>
+            <td>
+              <button type="button" class="link" (click)="toggleEvidence(row)">
+                {{ expanded() === row.tid ? 'kanıtı gizle' : 'kanıt' }}
+              </button>
+            </td>
+          </tr>
+
+          @if (expanded() === row.tid) {
+            <tr class="evidence">
+              <td colspan="8">
+                <h3>En yakın ölçülmüş analoglar</h3>
+                @if (row.evidence === undefined) {
+                  <p class="fine">Yükleniyor…</p>
+                } @else if (row.evidence.length === 0) {
+                  <p class="fine">Bu hedef için ölçülmüş analog bulunamadı.</p>
+                } @else {
+                  <table class="inner">
+                    <thead>
+                      <tr>
+                        <th scope="col">ChEMBL</th>
+                        <th scope="col">Benzerlik</th>
+                        <th scope="col">Ölçülmüş pChEMBL</th>
+                        <th scope="col">Etki yönü</th>
+                        <th scope="col">SMILES</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (analogue of row.evidence; track analogue.chembl_id) {
+                        <tr>
+                          <td>{{ analogue.chembl_id }}</td>
+                          <td class="num">{{ analogue.similarity | number: '1.2-2' }}</td>
+                          <td class="num">
+                            {{ analogue.measured_pchembl | number: '1.2-2' }}
+                          </td>
+                          <td>{{ analogue.action_type ?? '—' }}</td>
+                          <td class="smiles">{{ analogue.canonical_smiles }}</td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                  <p class="fine">
+                    Bu panelde yalnız <strong>ölçülmüş</strong> satırlar var; model
+                    tahmini buraya girmez. Etki yönü yalnız bilinen çiftlerde,
+                    ChEMBL'in kendi kaydından gösterilir.
+                  </p>
+                }
+              </td>
+            </tr>
+          }
+        }
+      </tbody>
+    </table>
+  </section>
+}
+
+@if (scope(); as info) {
+  <footer>
+    <p>
+      Kapsam: {{ info.n_targets }} hedef, {{ info.n_molecules | number }} molekül,
+      {{ info.n_measurements | number }} ölçülmüş çift. {{ info.note }}
+    </p>
+  </footer>
+}

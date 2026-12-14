@@ -17,6 +17,7 @@ paths:
   processed: "data/processed"
   embeddings: "data/embeddings"
   splits: "data/splits"
+  service: "data/service"     # stage 9: the served bundle, see `service:`
   tables: "reports/tables"
   figures: "reports/figures"
   logs: "reports/logs"
@@ -646,3 +647,65 @@ confidence:
     # The flag stays at TARGET level and is not split by novelty bucket:
     # splitting shreds the sample and almost no target would clear the floor.
     stratify_by_novelty: false
+
+# --- Stage 9: the service -------------------------------------------------
+#
+# K69 fixes the served model as M0: a single joblib, no torch at inference.
+# M1 is the thesis's engine and stays in the measurement layer; serving it
+# would put ESM-2 and ChemBERTa-2 in the deployment image for a model whose
+# own measurements do not beat M0 by enough to pay for them. The artefacts
+# below are therefore M0's, and the service never imports torch.
+service:
+  # The bundle's directory is `paths.service`: everything the API needs, and
+  # nothing else, under one directory. Written by
+  # scripts/14_export_service_artifacts.py, read by src/dti/artifacts.py.
+
+  # Bumped whenever the bundle's shape changes. The loader refuses a bundle
+  # whose manifest does not carry this exact number rather than reading an
+  # older layout and silently serving different columns.
+  bundle_version: 1
+
+  # The fit the service serves. Fixed rather than chosen per export so that a
+  # re-export reproduces byte-for-byte: LightGBM's random_state is this.
+  fit_seed: 0
+
+  # Which measured calibration the served interval comes from. RT, because the
+  # temporal split is the closest thing in this project to deployment: the
+  # product's declared hit rate is read off RT and its interval should come
+  # from the same place. The regime and the seed are recorded in the manifest,
+  # so a served interval can always be traced to the run that produced it.
+  calibration_regime: "RT"
+  calibration_variant: "per_bucket"
+
+  # Seed spread is NOT folded into the served radius (`confidence:` fixes
+  # that). The export takes the radius measured at `fit_seed`, the seed the
+  # served model itself was fitted with, and records the other seeds' radii in
+  # the manifest as context. Averaging them would merge model variance into an
+  # interval that is meant to describe prediction error alone.
+  calibration_seed_policy: "fit_seed_only"
+
+  # The evidence panel (signal 4): how many measured analogues per target the
+  # API returns. Small because the panel is read, not scrolled.
+  evidence_neighbours: 10
+
+  # The panel holds MEASURED rows only. A row the model predicted never
+  # enters it; the panel exists precisely so the user can check the model
+  # against real measurements, and mixing the two would defeat it.
+  evidence_source: "measured_only"
+
+  # Two-axis ranking, from the design's View A: the raw prediction and the
+  # prediction standardised against that target's own training distribution.
+  # Mean pChEMBL differs between families by 0.72 log units, so raw values are
+  # not comparable across targets and a single-axis ranking would read as if
+  # they were.
+  ranking_axes: ["raw_prediction", "target_standardised"]
+
+  # The API returns both and names neither "the score": the interface shows
+  # the two columns side by side and lets the user sort by either.
+  default_sort: "target_standardised"
+
+  # ChEMBL is CC BY-SA 3.0 and this bundle redistributes derived data
+  # (measurement table, neighbour index, reliability table), so attribution
+  # and the share-alike notice travel WITH the bundle, in its manifest, and
+  # the API serves them at /api/limits. See NOTICE.md.
+  attribution_required: true

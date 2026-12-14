@@ -1,0 +1,536 @@
+"""The stage-9 service: the bundle contract, the engine, and the API.
+
+These run on a synthetic bundle, not on the real one. The real bundle needs
+the 29 GB ChEMBL dump and an hour of fitting, so the invariants that would
+otherwise only be checked by running the product are checked here instead:
+that the loader refuses a bundle it cannot honestly serve, that an
+uncertified novelty bucket yields no interval, that the two ranking axes are
+both returned, and that the evidence panel holds measured rows only.
+
+The bundle is deliberately tiny -- 64 fingerprint bits, three targets -- so a
+real RDKit fingerprint and a real LightGBM fit both fit in a test.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from dti.artifacts import (
+    BUNDLE_VERSION,
+    CALIBRATION,
+    MANIFEST,
+    BundleError,
+    load_bundle,
+    save_bundle,
+)
+from dti.conformal import GREY, INSUFFICIENT, RELIABLE
+from dti.config import load_config
+from dti.predict import (
+    UnreadableMolecule,
+    evidence_for,
+    fingerprint_query,
+    predict_targets,
+    rank,
+    tanimoto_to_set,
+)
+
+N_BITS = 64
+N_PROTEIN = 6
+
+# Four real, small molecules. Two of them share a scaffold so that one query
+# lands in the "familiar" bucket and an unrelated one does not.
+SMILES = [
+    "CCO",
+    "CCCO",
+    "c1ccccc1",
+    "c1ccc(cc1)O",
+]
+FAR_AWAY = "C1CC2CCC1C2"
+
+
+@pytest.fixture(scope="module")
+def config():
+    return load_config()
+
+
+def _fingerprints(smiles: list[str]) -> np.ndarray:
+    from dti.molecules import fingerprint_matrix, make_fingerprint_generator
+
+    return fingerprint_matrix(smiles, make_fingerprint_generator(n_bits=N_BITS))
+
+
+def _build(directory: Path, config, *, calibration=None, manifest_extra=None):
+    """Write a synthetic bundle and return its directory."""
+    from scipy import sparse
+
+    rng = np.random.default_rng(0)
+    fingerprints = _fingerprints(SMILES)
+    protein = sparse.csr_matrix(rng.random((3, N_PROTEIN)))
+
+    targets = pd.DataFrame(
+        {
+            "tid": [11, 22, 33],
+            "target_chembl_id": ["CHEMBL_T1", "CHEMBL_T2", "CHEMBL_T3"],
+            "pref_name": ["Kinaz alan", "GPCR alan", "Proteaz alan"],
+            "accession": ["P1", "P2", "P3"],
+            "family": ["kinase", "gpcr", "protease"],
+            "train_mean": [6.0, 7.5, 5.0],
+            # The third target has no spread, so it has no standardised value
+            # and must sink in that ranking rather than scoring zero.
+            "train_sd": [0.5, 1.0, 0.0],
+            "n_train": [40, 30, 2],
+        }
+    )
+
+    measurements = pd.DataFrame(
+        {
+            "tid": [11, 11, 22, 33],
+            "target_chembl_id": [
+                "CHEMBL_T1",
+                "CHEMBL_T1",
+                "CHEMBL_T2",
+                "CHEMBL_T3",
+            ],
+            "molecule_chembl_id": ["CHEMBL_A", "CHEMBL_B", "CHEMBL_C", "CHEMBL_D"],
+            "canonical_smiles": SMILES,
+            "compound_position": [0, 1, 2, 3],
+            "pchembl_value": [6.2, 5.8, 7.9, 5.1],
+            "n_measurements": [3, 1, 2, 1],
+            "max_phase": [4, 0, 4, 0],
+            "inconsistent": [False, False, True, False],
+            "action_type": ["INHIBITOR", None, "AGONIST", None],
+        }
+    )
+
+    reliability = pd.DataFrame(
+        {
+            "tid": [11, 22, 33],
+            "n_out_of_fold": [120, 45, 0],
+            "beat_rate": [0.71, 0.42, np.nan],
+            "lower": [0.62, 0.29, np.nan],
+            "upper": [0.79, 0.56, np.nan],
+            "flag": [RELIABLE, GREY, INSUFFICIENT],
+            "n_seeds": [5, 5, 0],
+            "seeds_agree": [True, False, True],
+        }
+    )
+
+    # A real fit, on four rows. The numbers mean nothing; what is being tested
+    # is that a joblib round-trip gives something with a working `predict`.
+    import lightgbm as lgb
+
+    X = sparse.hstack(
+        [sparse.csr_matrix(fingerprints[[0, 1, 2, 3]]), protein[[0, 0, 1, 2]]],
+        format="csr",
+    )
+    model = lgb.LGBMRegressor(n_estimators=3, min_child_samples=1, verbose=-1)
+    model.fit(X, np.array([6.2, 5.8, 7.9, 5.1]))
+
+    edges = config["confidence"]["novelty_bucket_edges"]
+    default_calibration = {
+        "regime": "RT",
+        "variant": "per_bucket",
+        "seed": 0,
+        "per_bucket": {
+            f"tanıdık (≥{edges[1]})": {
+                "radius": 0.9,
+                "n_calibration": 4000,
+                "measured_coverage": 0.81,
+                "mean_width": 1.8,
+                "n_eval": 4000,
+            },
+            f"ilişkili ({edges[0]}–{edges[1]})": {
+                "radius": 1.4,
+                "n_calibration": 900,
+                "measured_coverage": 0.78,
+                "mean_width": 2.8,
+                "n_eval": 900,
+            },
+            # Below the floor: no radius, so no interval is served.
+            f"yeni (<{edges[0]})": {
+                "radius": None,
+                "n_calibration": 12,
+                "measured_coverage": float("nan"),
+                "mean_width": float("nan"),
+                "n_eval": 12,
+            },
+        },
+        "seed_spread": {},
+        "seed_spread_is_not_merged": True,
+    }
+
+    save_bundle(
+        directory,
+        config=config,
+        model=model,
+        targets=targets,
+        protein_features=protein,
+        fingerprints=fingerprints,
+        measurements=measurements,
+        reliability=reliability,
+        calibration=calibration or default_calibration,
+        extra=manifest_extra,
+    )
+    return directory
+
+
+@pytest.fixture(scope="module")
+def bundle_dir(tmp_path_factory, config):
+    return _build(tmp_path_factory.mktemp("bundle"), config)
+
+
+@pytest.fixture(scope="module")
+def bundle(bundle_dir):
+    return load_bundle(bundle_dir)
+
+
+# --------------------------------------------------------------------------
+# The bundle contract
+# --------------------------------------------------------------------------
+
+
+def test_a_bundle_survives_a_round_trip(bundle):
+    assert bundle.manifest["model"] == "M0", "K69: the served model is M0"
+    assert bundle.manifest["bundle_version"] == BUNDLE_VERSION
+    assert bundle.n_targets == 3
+    assert bundle.fingerprints.shape == (len(SMILES), N_BITS)
+    assert bundle.protein_features.shape[0] == bundle.n_targets
+
+
+def test_the_loader_refuses_a_bundle_from_another_layout(tmp_path, config):
+    """A version mismatch is refused, not read as if the columns still matched.
+
+    This is the failure that would be invisible: a stale table under a
+    familiar name serves numbers that look exactly like good ones.
+    """
+    directory = _build(tmp_path / "stale", config)
+    manifest = json.loads((directory / MANIFEST).read_text(encoding="utf-8"))
+    manifest["bundle_version"] = BUNDLE_VERSION + 1
+    (directory / MANIFEST).write_text(
+        json.dumps(manifest, ensure_ascii=False), encoding="utf-8"
+    )
+
+    with pytest.raises(BundleError, match="version"):
+        load_bundle(directory)
+
+
+def test_the_loader_names_the_file_that_is_missing(tmp_path, config):
+    directory = _build(tmp_path / "incomplete", config)
+    (directory / CALIBRATION).unlink()
+
+    with pytest.raises(BundleError, match=CALIBRATION):
+        load_bundle(directory)
+
+
+def test_derived_chembl_data_may_not_be_served_without_its_licence(tmp_path, config):
+    """ChEMBL is CC BY-SA 3.0 and this bundle redistributes derived tables."""
+    directory = _build(tmp_path / "unlicensed", config)
+    manifest = json.loads((directory / MANIFEST).read_text(encoding="utf-8"))
+    manifest["attribution"] = ""
+    (directory / MANIFEST).write_text(
+        json.dumps(manifest, ensure_ascii=False), encoding="utf-8"
+    )
+
+    with pytest.raises(BundleError, match="attribution"):
+        load_bundle(directory)
+
+
+def test_targets_and_protein_rows_are_indexed_together(tmp_path, config):
+    from scipy import sparse
+
+    with pytest.raises(BundleError, match="indexed together"):
+        save_bundle(
+            tmp_path / "mismatched",
+            config=config,
+            model=None,
+            targets=pd.DataFrame({"tid": [1, 2, 3]}),
+            protein_features=sparse.csr_matrix(np.zeros((2, N_PROTEIN))),
+            fingerprints=np.zeros((1, N_BITS), dtype=np.uint8),
+            measurements=pd.DataFrame(),
+            reliability=pd.DataFrame(),
+            calibration={"per_bucket": {}},
+        )
+
+
+# --------------------------------------------------------------------------
+# The engine
+# --------------------------------------------------------------------------
+
+
+def test_tanimoto_to_one_set_matches_the_pairwise_matrix():
+    """The service's own Tanimoto agrees with the one the splits were built on.
+
+    `dti.similarity` imports torch and `tanimoto_matrix` allocates an n x m
+    float matrix, so the service has its own; it has to give the same numbers
+    or the novelty flag would mean something different in the product than in
+    the thesis.
+    """
+    from dti.molecules import tanimoto_matrix
+
+    fingerprints = _fingerprints(SMILES)
+    expected = tanimoto_matrix(fingerprints[[0]], fingerprints)[0]
+    got = tanimoto_to_set(fingerprints[0], fingerprints)
+    np.testing.assert_allclose(got, expected, atol=1e-6)
+
+
+def test_an_unreadable_molecule_is_refused_rather_than_fingerprinted_as_zero():
+    """All-zero bits would sail through the model as a confident profile."""
+    with pytest.raises(UnreadableMolecule):
+        fingerprint_query("not a molecule", n_bits=N_BITS)
+
+
+def test_a_measured_molecule_is_familiar_and_gets_an_interval(bundle):
+    rows, summary = predict_targets(bundle, SMILES[0])
+
+    assert summary["novelty"] == pytest.approx(1.0), "the molecule is in the set"
+    assert summary["interval_certified"] is True
+    assert len(rows) == bundle.n_targets
+    for row in rows:
+        assert row.interval_low is not None and row.interval_high is not None
+        assert row.interval_low < row.prediction < row.interval_high
+
+
+def test_a_novel_molecule_gets_no_interval_instead_of_an_unmeasured_one(bundle):
+    """Design rule 2: a bucket below the calibration floor shows no number."""
+    rows, summary = predict_targets(bundle, FAR_AWAY)
+
+    assert summary["novelty"] < bundle.novelty_edges[0]
+    assert summary["interval_certified"] is False
+    assert summary["interval_radius"] is None
+    assert all(row.interval_low is None for row in rows)
+    assert all(row.interval_certified is False for row in rows)
+
+
+def test_both_ranking_axes_come_back_and_neither_is_the_score(bundle):
+    """Family means differ by 0.72 log units, so raw values are not comparable."""
+    rows, _ = predict_targets(bundle, SMILES[0])
+    by_tid = {row.tid: row for row in rows}
+
+    assert by_tid[11].standardised == pytest.approx(
+        (by_tid[11].prediction - 6.0) / 0.5
+    )
+    assert by_tid[22].standardised == pytest.approx(
+        (by_tid[22].prediction - 7.5) / 1.0
+    )
+    assert by_tid[33].standardised is None, "no training spread, no z-score"
+
+
+def test_a_target_with_no_standardised_value_sinks_rather_than_scoring_zero(bundle):
+    rows, _ = predict_targets(bundle, SMILES[0])
+    ordered = rank(rows, "target_standardised")
+
+    assert ordered[-1].tid == 33
+    assert [row.tid for row in rank(rows, "raw_prediction")] == sorted(
+        [row.tid for row in rows],
+        key=lambda tid: -next(r.prediction for r in rows if r.tid == tid),
+    )
+
+
+def test_an_unknown_ranking_axis_is_refused(bundle):
+    rows, _ = predict_targets(bundle, SMILES[0])
+    with pytest.raises(ValueError, match="unknown ranking axis"):
+        rank(rows, "confidence")
+
+
+def test_the_signals_stay_separate_and_known_pairs_are_marked(bundle):
+    rows, summary = predict_targets(bundle, SMILES[0])
+    by_tid = {row.tid: row for row in rows}
+
+    assert by_tid[11].known_pair is True
+    assert by_tid[11].known_action_type == "INHIBITOR"
+    assert by_tid[11].known_pchembl == pytest.approx(6.2)
+    assert by_tid[22].known_pair is False, "a different molecule was measured there"
+
+    assert by_tid[11].reliability_flag == RELIABLE
+    assert by_tid[22].reliability_flag == GREY
+    assert by_tid[33].reliability_flag == INSUFFICIENT
+    assert by_tid[33].reliability_beat_rate is None
+    assert summary["n_known_targets"] == 1
+
+
+def test_the_evidence_panel_holds_measured_rows_only(bundle):
+    query_bits = fingerprint_query(SMILES[1], n_bits=N_BITS)
+    analogues = evidence_for(bundle, 11, query_bits)
+
+    assert [a.chembl_id for a in analogues] == ["CHEMBL_B", "CHEMBL_A"], (
+        "ordered by similarity to the query"
+    )
+    assert analogues[0].similarity == pytest.approx(1.0)
+    assert [a.measured_pchembl for a in analogues] == [5.8, 6.2]
+    assert evidence_for(bundle, 999, query_bits) == []
+
+
+# --------------------------------------------------------------------------
+# The API
+# --------------------------------------------------------------------------
+
+
+@pytest.fixture()
+def client(bundle, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    import api.main as main
+
+    main.get_bundle.cache_clear()
+    monkeypatch.setattr(main, "get_bundle", lambda: bundle)
+    with TestClient(main.app) as test_client:
+        yield test_client
+
+
+def test_health_says_what_is_being_served(client):
+    body = client.get("/health").json()
+    assert body == {
+        "ready": True,
+        "model": "M0",
+        "bundle_version": BUNDLE_VERSION,
+        "n_targets": 3,
+        "n_measurements": 4,
+        "level": 0.8,
+    }
+
+
+def test_every_prediction_carries_the_claim_limit(client):
+    response = client.post("/api/view-a", json={"smiles": SMILES[0]})
+    body = response.json()
+
+    assert response.status_code == 200
+    assert "yönü bilinmeyen bir bağlanma hipotezidir" in body["claim_limit"], (
+        "K27 travels in the payload, not only in the frontend"
+    )
+    assert body["attribution"].startswith("Türetilmiş veriler ChEMBL")
+    assert body["ranking_axes"] == ["raw_prediction", "target_standardised"]
+    assert len(body["targets"]) == 3
+
+
+def test_the_limits_endpoint_serves_the_measured_coverage_not_the_nominal_one(client):
+    body = client.get("/api/limits").json()
+    buckets = body["calibration"]["per_bucket"]
+
+    assert body["output"] == "prediction_interval"
+    assert any("negatif içermez" in line for line in body["never_claims"])
+    assert any(entry["radius"] is None for entry in buckets.values())
+    assert all("measured_coverage" in entry for entry in buckets.values())
+
+
+def test_an_unreadable_molecule_is_a_422_with_its_reason(client):
+    response = client.post("/api/view-a", json={"smiles": "not a molecule"})
+    assert response.status_code == 422
+    assert "RDKit" in response.json()["detail"]
+
+
+def test_a_free_text_drug_name_is_not_guessed_at(client):
+    response = client.post("/api/view-a", json={"molecule_chembl_id": "CHEMBL_ZZZ"})
+    assert response.status_code == 404
+    assert "ölçüm tablosunda yok" in response.json()["detail"]
+
+
+def test_a_known_chembl_id_resolves_to_its_own_molecule(client):
+    body = client.post(
+        "/api/view-a", json={"molecule_chembl_id": "CHEMBL_A"}
+    ).json()
+    assert body["query"]["smiles"] == SMILES[0]
+    assert body["query"]["n_known_targets"] == 1
+
+
+def test_an_unknown_sort_axis_is_refused_by_name(client):
+    response = client.post(
+        "/api/view-a", json={"smiles": SMILES[0], "sort": "confidence"}
+    )
+    assert response.status_code == 422
+    assert "tanınmıyor" in response.json()["detail"]
+
+
+def test_the_evidence_panel_is_attached_only_when_asked_for(client):
+    without = client.post("/api/view-a", json={"smiles": SMILES[0]}).json()
+    assert "evidence" not in without["targets"][0]
+
+    with_panel = client.post(
+        "/api/view-a", json={"smiles": SMILES[0], "evidence": 2}
+    ).json()
+    assert len(with_panel["targets"][0]["evidence"]) <= 2
+
+
+def test_a_target_outside_the_scope_is_a_404(client):
+    response = client.get("/api/evidence", params={"tid": 999, "smiles": SMILES[0]})
+    assert response.status_code == 404
+
+
+def test_the_scope_endpoint_groups_by_family(client):
+    body = client.get("/api/scope").json()
+    assert body["n_targets"] == 3
+    assert {row["family"] for row in body["families"]} == {
+        "kinase",
+        "gpcr",
+        "protease",
+    }
+
+
+# --------------------------------------------------------------------------
+# The frontend's view of the contract
+# --------------------------------------------------------------------------
+
+
+def _typescript_fields(interface: str) -> set[str]:
+    """Field names declared on one interface in `web/src/app/api.types.ts`.
+
+    Parsed rather than hand-copied: the point is to fail when the two sides
+    drift, and a hand-copied list would drift with them.
+    """
+    import re
+
+    source = (
+        Path(__file__).resolve().parents[1] / "web" / "src" / "app" / "api.types.ts"
+    ).read_text(encoding="utf-8")
+    match = re.search(
+        rf"export interface {interface} \{{(.*?)\n\}}", source, re.DOTALL
+    )
+    assert match, f"{interface} is not declared in api.types.ts"
+
+    fields = set()
+    for line in match.group(1).splitlines():
+        line = line.strip()
+        if not line or line.startswith("/") or line.startswith("*"):
+            continue
+        name = re.match(r"([A-Za-z_][A-Za-z0-9_]*)\??\s*:", line)
+        if name:
+            fields.add(name.group(1))
+    return fields
+
+
+@pytest.mark.parametrize(
+    ("interface", "optional"),
+    [("TargetRow", {"evidence"}), ("QuerySummary", set()), ("Analogue", set())],
+)
+def test_the_frontend_declares_exactly_the_fields_the_api_sends(
+    client, interface, optional
+):
+    """A renamed field should break the build, not render as `undefined`.
+
+    The table in View A is what a researcher decides from, so a column that
+    silently goes blank is worse than a compile error. These three interfaces
+    are the ones the table reads.
+    """
+    body = client.post(
+        "/api/view-a", json={"smiles": SMILES[0], "evidence": 1}
+    ).json()
+    sent = {
+        "TargetRow": set(body["targets"][0]),
+        "QuerySummary": set(body["query"]),
+        "Analogue": set(body["targets"][0]["evidence"][0]),
+    }[interface]
+
+    declared = _typescript_fields(interface)
+    assert sent - declared == set(), (
+        f"{interface}: the API sends fields the frontend does not declare"
+    )
+    assert declared - sent <= optional, (
+        f"{interface}: the frontend declares fields the API does not send"
+    )

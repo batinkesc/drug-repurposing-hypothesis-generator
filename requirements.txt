@@ -59,5 +59,19 @@ PyYAML==6.0.1
 tqdm==4.66.4
 click==8.1.7
 
+# --- The service (stage 9) -------------------------------------------------
+# K69: the served model is M0, so this half of the stack has no torch in it.
+# The deployment image installs these plus rdkit, lightgbm, numpy, pandas,
+# scipy and scikit-learn -- not transformers and not torch.
+fastapi==0.115.0
+uvicorn[standard]==0.30.6
+# The bundle's model file is a joblib dump, so its version is part of the
+# bundle format: a dump written by one major version is not guaranteed to
+# load under another, and `artifacts.BUNDLE_VERSION` exists to catch that.
+joblib==1.4.2
+
 # --- Testing ---------------------------------------------------------------
 pytest==8.2.2
+# FastAPI's TestClient is httpx-backed; the service tests exercise the real
+# app rather than calling the endpoint functions directly.
+httpx==0.27.2

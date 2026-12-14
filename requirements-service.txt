@@ -1,0 +1,38 @@
+# What the served image installs -- stage 9, the runtime only.
+#
+# Why this file exists beside requirements.txt: K69 fixes the served model as
+# M0, so nothing on the request path imports torch, transformers or matplotlib.
+# Installing the full research environment in the image would carry roughly two
+# gigabytes of CUDA wheels that no request ever touches, and the demo has to
+# open on a laptop with no internet.
+#
+# Every pin here is copied from requirements.txt, never chosen separately:
+# tests/test_packaging.py fails if the two files disagree, because a service
+# that fingerprints a molecule with a different RDKit than the bundle was built
+# with would answer a different question than the one the thesis measured.
+#
+# Install with:
+#
+#   pip install -r requirements-service.txt
+
+# Chemistry: canonical SMILES and ECFP4 for the query molecule
+rdkit==2024.3.5
+
+# Arrays and tables: the bundle is parquet and npy
+numpy==1.26.4
+pandas==2.2.2
+pyarrow==16.1.0
+
+# The served model. scikit-learn and scipy are here because the bundle stores a
+# LGBMRegressor (the scikit-learn API), so unpickling it imports both.
+lightgbm==4.5.0
+scikit-learn==1.5.1
+scipy==1.13.1
+joblib==1.4.2
+
+# Configuration: thresholds are read from config/config.yaml at start-up
+PyYAML==6.0.1
+
+# The service itself
+fastapi==0.115.0
+uvicorn[standard]==0.30.6

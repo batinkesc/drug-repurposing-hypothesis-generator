@@ -1,0 +1,49 @@
+# Demo fallback 1 of 3: the whole product on a laptop, with no internet.
+#
+#   docker compose up
+#   http://127.0.0.1:8000
+#
+# What has to exist first: the bundle. Run
+# `python scripts/14_export_service_artifacts.py` once on a machine that has
+# the data, and data/service/ fills with the eight files src/dti/artifacts.py
+# expects. Without it the container still starts and /health answers
+# ready: false -- a readable failure instead of a crash on a projector.
+#
+# Build this the day BEFORE the defence, not on the morning of it: the build
+# downloads RDKit and roughly a thousand npm packages. Once built it needs no
+# network at all. To carry it to a machine that will never have one:
+#
+#   docker save dti-service:1 | gzip > dti-service.tar.gz
+#   docker load < dti-service.tar.gz        # on the other machine
+
+services:
+  service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: dti-service:1
+    container_name: dti-service
+
+    # The bundle, read-only. Read-only because the service never writes to it
+    # and because a demo should not be able to damage the artefacts it is
+    # demonstrating. The path inside matches paths.service in
+    # config/config.yaml, resolved against the repository root -- which is
+    # /app in this image. tests/test_packaging.py holds the two together.
+    volumes:
+      - ./data/service:/app/data/service:ro
+
+    ports:
+      - "127.0.0.1:8000:8000"
+
+    # The default network is left in place because the published port needs
+    # it. Nothing here reaches out: at request time the only thing running is
+    # LightGBM (K69), the bundle is on disk and the interface is served from
+    # the image, so the container answers with the network cable out. That is
+    # a property of the code, not something this file enforces -- to prove it
+    # on the day, pull the cable and reload the page.
+    #
+    # The port is bound to the loopback interface above, so nothing on the
+    # room's wifi can reach the service: it has no authentication, because a
+    # read-only local demo needs none.
+
+    restart: unless-stopped

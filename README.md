@@ -58,11 +58,11 @@ a research and teaching triage tool, not clinical decision support.
 | 6 · Gömme çıkarımı (ChemBERTa-2 + ESM-2 650M) | ✅ |
 | 7 · Taban çizgileri (B1–B3), M0, M1 | ✅ |
 | 8 · Deneyler, teşhisler, geri alma protokolü | ✅ D3/D5/duman testi, RT, D6′, güven katmanı (sinyal 1–3; sinyal 4 arayüz) |
-| 9 · Uygulama ve tez | ⬜ |
+| 9 · Uygulama ve tez | 🔄 Servis, arayüz, paketleme ve kartlar yazıldı (`docs/03_servis.md`, `docs/05_model_karti.md`); hastalık katmanı, demo kaydı ve tez metni açık |
 
 **Veri seti:** 283.353 hedef–bileşik çifti, 565 hedef, 190.339 molekül, 5
 protein ailesi, pChEMBL ortanca 6,92.
-**Test:** 233 test geçiyor.
+**Test:** 295 test geçiyor.
 
 ### Modelleme sonuçları / Modelling results
 
@@ -289,9 +289,12 @@ python scripts/11_rt_split.py
 config/          config.yaml (tüm eşikler, gerekçeleriyle), families.yaml
 src/dti/         kütüphane kodu
 scripts/         numaralı hat aşamaları, sırayla çalıştırılır
-tests/           233 test — havuzlama, benzerlik, bölme, metrik, konformal
+tests/           295 test — havuzlama, benzerlik, bölme, metrik, konformal, servis
 data/            indirilen ve türetilen veri — depoya girmez (.gitignore)
 reports/tables/  tezdeki tablolar (TR/EN)
+api/             aşama 9 servisi (FastAPI, M0 — torch yok)
+web/             aşama 9 arayüzü (Angular, Görünüm A) — API onu kendisi servis eder
+Dockerfile       iki aşamalı imaj; docker-compose.yml demonun 1. yedeği
 docs/            tasarım, karar defteri (K1–K70), sürüm sabitleri
 ```
 
@@ -371,3 +374,16 @@ Durduğu nokta `v0-transfer-frozen` etiketiyle işaretli. Tasarımı
 ürüne geçiş gerekçesi
 [`docs/00_proje_tasarimi_v2_urun.md`](docs/00_proje_tasarimi_v2_urun.md)
 içinde.
+
+---
+
+## Ürün belgeleri / Product documentation
+
+| Belge | Ne anlatıyor |
+| --- | --- |
+| [`docs/03_servis.md`](docs/03_servis.md) | Servis katmanı: paket sözleşmesi, uçlar, arayüz, paketleme |
+| [`docs/04_demo_yedekleri.md`](docs/04_demo_yedekleri.md) | Savunma günü için üç yedek, video senaryosu ve slayt listesi |
+| [`docs/05_model_karti.md`](docs/05_model_karti.md) | Servis edilen modelin kartı: ne iddia etmediği, ölçülen başarımı, sınırları |
+| [`docs/06_veri_karti.md`](docs/06_veri_karti.md) | Veri kartı: kaynak, süzme adımları, bilinen eğrilikler, lisans |
+| [`docs/07_api.md`](docs/07_api.md) | API belgesi: uçlar, alanlar, hata halleri |
+| [`NOTICE.md`](NOTICE.md) | Üçüncü taraf lisanslar ve ChEMBL atfı |
