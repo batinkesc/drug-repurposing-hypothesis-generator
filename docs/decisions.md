@@ -2466,6 +2466,75 @@ maliyeti düşük: reddedilen paket yeniden export edilir.
 
 ---
 
+## K74 — Doğrulama ve test koşuları ayrı dosyalara yazılır
+
+**Karar.** `07_baselines.py`, `08_m0.py` ve `09_m1.py` koşularını
+`dti.runs.runs_file(interim, stem, fold)`'un verdiği yola yazıyor. Doğrulama
+katmanı bugünkü adını koruyor (`m0_runs.parquet`), test katmanı `_test`
+ekiyle ayrı bir dosyaya gidiyor (`m0_runs_test.parquet`).
+
+**Kusur, kilitli test açılmadan önce bulundu.** Üç betik de kayıtlarına bir
+`"fold"` alanı yazıyordu, ama hiçbiri onu merge anahtarına koymuyordu:
+
+```
+07_baselines.py  merge_runs(..., ("regime", "seed", "baseline"))
+08_m0.py         merge_runs(..., ("regime", "seed", "model"))
+09_m1.py         merge_runs(..., ("regime", "seed", "model"))
+```
+
+`merge_runs` anahtarı tutan eski satırları değiştiriyor, ve test koşusunun
+üçlüsü doğrulama koşusununkiyle birebir aynı. Mevcut dosyalarda `fold`
+sütunu hiç yoktu, yani ayırt edecek bir şey de yoktu. `m0_runs.parquet`'in
+bir kopyası üzerinde **ölçüldü**:
+
+```
+ONCE : 70 satir, fold sutunu yok, R1 tohum 0 rmse = 0.8535
+SONRA: 70 satir, hepsi fold='test', hayatta kalan dogrulama satiri = 0
+```
+
+Yani test koşusu, bir kez koştuğunda üç dosyadaki bütün doğrulama
+sayılarının üstüne yazıyordu. Sıradan bir hata olsa yeniden koşulurdu;
+**kilitli test bir kez açılıyor**, dolayısıyla kayıp kalıcı olurdu. Üstelik
+model kartı "doğrulama satırları silinmeyecek" diye yazılı söz veriyor.
+
+### Neden ayrı dosya, neden merge anahtarına `fold` eklemek değil
+
+Anahtara `fold` eklemek ilk bakışta daha temiz görünüyor, ama yayılımı
+büyük ve sessiz:
+
+- `recorded_rmse` (`10_diagnostics.py:141`, `13_confidence.py:120`) satırı
+  `(regime, seed)` ile seçip `.iloc[0]` alıyor. İki kat aynı dosyada olsaydı,
+  sıralamada önce gelen dönerdi — ve `merge_runs` anahtara göre sıraladığı
+  için bu `"test"` olurdu. Doğrulama teşhisi sessizce bir test sayısıyla
+  karşılaştırma yapardı.
+- `merge_runs`, anahtar sütunu eksik olan bir dosyayı reddediyor. Mevcut üç
+  koşu dosyasında `fold` sütunu olmadığı için hepsinin geri doldurulması
+  gerekirdi.
+- `09_m1.py` raporu için `m0_runs` ve `baseline_runs`'ı da okuyor; bunların
+  da kat süzmesi gerekirdi.
+
+Ayrı dosya bunların hiçbirini gerektirmiyor: mevcut her okuyucu bugünkü
+dosyayı okumaya devam ediyor. Ek bir faydası da var — **"kilitli test açıldı
+mı?" sorusu artık bir sütun okunarak değil, dizine bakılarak yanıtlanıyor.**
+
+### Bu kararın kapsamadığı
+
+Rapor dosyaları (`reports/tables/09_baselines.md`, `10_m0.md`, `11_m1.md`)
+hâlâ tek adlı; test koşusu doğrulama raporunun üstüne yazar. Bu **geri
+alınabilir**, çünkü parquet'ler artık hayatta: `--test` vermeden
+`--report-only` koşmak doğrulama raporunu yeniden üretiyor. Doğrulandı: 07 ve
+08 için yeniden üretilen dosyalar öncekiyle **bayt bayt aynı**. Raporlardaki
+yorum cümlelerinin elle düzeltilmesi gereği 9. aşama notlarındaki haliyle
+duruyor.
+
+**Nerede / Where:** bu kayıt; `src/dti/runs.py` (`runs_file`, modül başlığı),
+`scripts/07_baselines.py`, `scripts/08_m0.py`, `scripts/09_m1.py`,
+`tests/test_runs.py`, `docs/05_model_karti.md` (doğrulama satırları durur),
+K68 (test katmanı iç bölmesi)
+
+
+---
+
 ## Açık sorular / Open questions
 
 - **Tez formatı.** Bölümün zorunlu şablonu henüz verilmedi. Geldiğinde K5

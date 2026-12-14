@@ -27,6 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from dti.artifacts import (
     BUNDLE_VERSION,
     CALIBRATION,
+    FINGERPRINTS,
     MANIFEST,
     BundleError,
     load_bundle,
@@ -297,6 +298,41 @@ def test_the_loader_refuses_a_bundle_that_does_not_say_which_joblib_wrote_it(
     _rewrite_joblib_version(directory, None)
 
     with pytest.raises(BundleError, match="joblib"):
+        load_bundle(directory)
+
+
+# --------------------------------------------------------------------------
+# Fingerprints travel packed: 390 MB of a 402 MB bundle was one bit per byte
+# --------------------------------------------------------------------------
+
+
+def test_fingerprints_are_stored_packed_not_one_bit_per_byte(bundle_dir, bundle):
+    """On disk, eight bits to the byte; in memory, the 0/1 matrix as before.
+
+    Asserted on the stored array's own shape rather than the file size: a
+    bundle small enough for a test is mostly `.npy` header, which would hide
+    the difference this test exists to catch.
+    """
+    stored = np.load(bundle_dir / FINGERPRINTS)
+
+    assert stored.shape == (len(SMILES), -(-N_BITS // 8)), (
+        f"fingerprints.npy holds {stored.shape[1]} columns for {N_BITS} bits; "
+        "it is not packed"
+    )
+    assert bundle.fingerprints.shape == (len(SMILES), N_BITS)
+    assert set(np.unique(bundle.fingerprints)) <= {0, 1}
+
+
+def test_the_loader_refuses_fingerprints_of_unstated_width(tmp_path, config):
+    """Packed bytes do not carry the width; without it the matrix is a guess."""
+    directory = _build(tmp_path / "unstated-width", config)
+    manifest = json.loads((directory / MANIFEST).read_text(encoding="utf-8"))
+    manifest.pop("fingerprint_bits", None)
+    (directory / MANIFEST).write_text(
+        json.dumps(manifest, ensure_ascii=False), encoding="utf-8"
+    )
+
+    with pytest.raises(BundleError, match="wide"):
         load_bundle(directory)
 
 

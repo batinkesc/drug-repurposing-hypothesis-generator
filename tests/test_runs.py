@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from dti.runs import merge_runs
+from dti.runs import merge_runs, runs_file
 
 KEYS = ("regime", "seed", "model")
 
@@ -21,6 +21,40 @@ def table(rows) -> pd.DataFrame:
     return pd.DataFrame(
         [{"regime": r, "seed": s, "model": m, "rmse": v} for r, s, m, v in rows]
     )
+
+
+def test_the_two_folds_do_not_share_a_file(tmp_path):
+    """K74: one file would mean the test pass replacing the validation rows."""
+    assert runs_file(tmp_path, "m0", "val") != runs_file(tmp_path, "m0", "test")
+
+
+def test_validation_keeps_the_name_the_existing_files_already_have(tmp_path):
+    """The validation runs on disk predate this split; they are not renamed."""
+    assert runs_file(tmp_path, "m0", "val").name == "m0_runs.parquet"
+    assert runs_file(tmp_path, "baseline", "val").name == "baseline_runs.parquet"
+    assert runs_file(tmp_path, "m1", "test").name == "m1_runs_test.parquet"
+
+
+def test_an_unknown_fold_is_refused_rather_than_spelled_into_a_filename(tmp_path):
+    with pytest.raises(ValueError, match="fold"):
+        runs_file(tmp_path, "m0", "validation")
+
+
+def test_a_test_pass_cannot_overwrite_the_validation_rows(tmp_path):
+    """The regression itself: same keys, different fold, both have to survive.
+
+    `merge_runs` matches on (regime, seed, model), which the two passes share.
+    Before `runs_file` they also shared a path, so the test pass -- the one
+    that can never be repeated -- replaced the validation numbers outright.
+    """
+    val_path = runs_file(tmp_path, "m0", "val")
+    merge_runs(val_path, table([("R1", 0, "M0", 0.85)]), KEYS).to_parquet(val_path)
+
+    test_path = runs_file(tmp_path, "m0", "test")
+    merge_runs(test_path, table([("R1", 0, "M0", 9.99)]), KEYS).to_parquet(test_path)
+
+    assert pd.read_parquet(val_path)["rmse"].iloc[0] == 0.85
+    assert pd.read_parquet(test_path)["rmse"].iloc[0] == 9.99
 
 
 def test_missing_file_just_returns_the_new_rows(tmp_path):

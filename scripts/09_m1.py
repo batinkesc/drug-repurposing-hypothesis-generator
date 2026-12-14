@@ -52,6 +52,7 @@ from dti.runs import (  # noqa: E402
     merge_runs,
     paired_rmse_cell as paired,
     regimes_with_unseen_targets,
+    runs_file,
 )
 
 
@@ -454,16 +455,15 @@ def main() -> int:
 
     config = load_config()
     interim = config.path("interim")
-    runs_path = interim / "m1_runs.parquet"
-    m0 = (
-        pd.read_parquet(interim / "m0_runs.parquet")
-        if (interim / "m0_runs.parquet").exists()
-        else None
-    )
+    runs_path = runs_file(interim, "m1", fold)
+    # Same fold as this pass: the matched-M0 section and the baseline columns
+    # have to describe the layer being scored, not whichever one ran last
+    # (K74). On the test layer this is also why 08 runs before 09.
+    m0_path = runs_file(interim, "m0", fold)
+    m0 = pd.read_parquet(m0_path) if m0_path.exists() else None
+    baselines_path = runs_file(interim, "baseline", fold)
     baselines = (
-        pd.read_parquet(interim / "baseline_runs.parquet")
-        if (interim / "baseline_runs.parquet").exists()
-        else None
+        pd.read_parquet(baselines_path) if baselines_path.exists() else None
     )
 
     settings = config["models"]["m1_frozen_lm"]

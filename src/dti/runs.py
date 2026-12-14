@@ -8,6 +8,12 @@ R3 RMSE variants. Merging on the run's identity keys makes that safe.
 
 Both also report the same RMSE-variant diagnostic, so its table is rendered
 here rather than written twice.
+
+The same failure has a second form, one layer up: the validation pass and the
+test pass share `(regime, seed, model)`, so merging the test runs into the
+validation file would replace every validation row with its test counterpart.
+A partial rerun can be repeated; the test set is opened once, so that loss
+would be permanent. `runs_file` therefore gives each fold its own file (K74).
 """
 
 from __future__ import annotations
@@ -45,6 +51,22 @@ def discover_splits(
             continue
         found.append((regime, seed, path))
     return found
+
+
+def runs_file(interim: Path, stem: str, fold: str) -> Path:
+    """Where the `fold` pass of `stem` records its runs.
+
+    Validation and test write to different files on purpose. Their rows share
+    the identity keys `merge_runs` matches on, so one file would mean the test
+    pass silently replacing the validation numbers -- and the test set is
+    opened exactly once, so there would be no second chance to recompute them.
+
+    It also makes "has the test been opened?" a question answered by looking
+    at the directory rather than by reading a column.
+    """
+    if fold not in ("val", "test"):
+        raise ValueError(f"unknown fold {fold!r}; expected 'val' or 'test'")
+    return interim / f"{stem}_runs{'' if fold == 'val' else '_test'}.parquet"
 
 
 def merge_runs(

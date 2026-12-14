@@ -46,6 +46,7 @@ from dti.runs import (  # noqa: E402
     discover_splits,
     regimes_with_unseen_targets,
     merge_runs,
+    runs_file,
 )
 
 def write_report(runs: pd.DataFrame, config, evaluated_on: str, pooling: str) -> Path:
@@ -239,7 +240,7 @@ def main() -> int:
     if args.report_only:
         # Refitting 65 splits to change a sentence in the report is wasted work;
         # the runs are already on disk.
-        runs_path = config.path("interim") / "baseline_runs.parquet"
+        runs_path = runs_file(config.path("interim"), "baseline", fold)
         if not runs_path.exists():
             raise SystemExit(f"{runs_path} missing; run without --report-only first")
         runs = pd.read_parquet(runs_path)
@@ -329,7 +330,7 @@ def main() -> int:
             )
     print()
 
-    runs_path = config.path("interim") / "baseline_runs.parquet"
+    runs_path = runs_file(config.path("interim"), "baseline", fold)
     runs = merge_runs(runs_path, pd.DataFrame(records), ("regime", "seed", "baseline"))
     runs.to_parquet(runs_path, index=False)
     out = write_report(runs, config, fold, pooling)

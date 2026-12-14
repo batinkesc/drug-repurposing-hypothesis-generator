@@ -56,6 +56,7 @@ from dti.runs import (  # noqa: E402
     paired_rmse_cell,
     regimes_with_unseen_targets,
     merge_runs,
+    runs_file,
 )
 
 def needs_matched_refit(regime: str, fold: str, settings: dict) -> bool:
@@ -320,8 +321,8 @@ def main() -> int:
 
     config = load_config()
     interim = config.path("interim")
-    runs_path = interim / "m0_runs.parquet"
-    baselines_path = interim / "baseline_runs.parquet"
+    runs_path = runs_file(interim, "m0", fold)
+    baselines_path = runs_file(interim, "baseline", fold)
     baselines = (
         pd.read_parquet(baselines_path) if baselines_path.exists() else None
     )

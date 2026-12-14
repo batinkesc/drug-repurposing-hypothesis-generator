@@ -14,6 +14,12 @@ like a good one. The layout is one half of the contract; the other is the
 joblib that wrote `m0.joblib`, which the manifest records and `load_bundle`
 refuses to read across a `major.minor` gap (K73).
 
+**Fingerprints travel packed.** They are bit vectors, and storing one bit per
+byte cost 390 MB of a 402 MB bundle -- six times the 65 MB the design budgets
+for distributed assets. `save_bundle` calls `np.packbits` and `load_bundle`
+unpacks, so `Bundle.fingerprints` is the same 0/1 `uint8` matrix every caller
+already expects and only the file on disk changed (bundle version 2).
+
 **Derived ChEMBL data travels with its licence.** The measurement table, the
 neighbour index and the reliability table are derived from ChEMBL, which is
 CC BY-SA 3.0, so the attribution and the share-alike notice live in the
@@ -30,7 +36,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-BUNDLE_VERSION = 1
+BUNDLE_VERSION = 2
 
 MANIFEST = "manifest.json"
 MODEL = "m0.joblib"
@@ -144,6 +150,7 @@ def _manifest_for(
     n_molecules: int,
     n_measurements: int,
     joblib_version: str,
+    fingerprint_bits: int,
     extra: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     confidence = config["confidence"]
@@ -156,6 +163,10 @@ def _manifest_for(
         # this covers the one file the layout cannot describe, m0.joblib
         # itself (K73).
         "joblib_version": str(joblib_version),
+        # Fingerprints are stored packed, 8 bits to the byte. The width cannot
+        # be read back off the packed array, so it is recorded here and
+        # `load_bundle` unpacks to exactly this many columns.
+        "fingerprint_bits": int(fingerprint_bits),
         "fit_seed": int(service["fit_seed"]),
         "level": float(confidence["level"]),
         "novelty_bucket_edges": list(confidence["novelty_bucket_edges"]),
@@ -205,13 +216,17 @@ def save_bundle(
         n_molecules=len(fingerprints),
         n_measurements=len(measurements),
         joblib_version=joblib.__version__,
+        fingerprint_bits=int(np.asarray(fingerprints).shape[1]),
         extra=extra,
     )
 
     joblib.dump(model, directory / MODEL)
     targets.to_parquet(directory / TARGETS, index=False)
     sparse.save_npz(directory / PROTEIN_FEATURES, sparse.csr_matrix(protein_features))
-    np.save(directory / FINGERPRINTS, fingerprints)
+    # 8 bits to the byte: 190,339 x 2048 goes from 390 MB to 49 MB, which is
+    # the difference between a bundle that fits the design's 65 MB budget and
+    # one that is six times over it.
+    np.save(directory / FINGERPRINTS, np.packbits(np.asarray(fingerprints), axis=1))
     measurements.to_parquet(directory / MEASUREMENTS, index=False)
     reliability.to_parquet(directory / RELIABILITY, index=False)
     (directory / CALIBRATION).write_text(
@@ -221,6 +236,23 @@ def save_bundle(
         json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
     )
     return manifest
+
+
+def _unpack_fingerprints(directory: Path, manifest: dict[str, Any]) -> np.ndarray:
+    """Read the packed bit matrix back as the 0/1 `uint8` callers expect.
+
+    `np.unpackbits` cannot know the original width -- 2048 bits and 2050 bits
+    both come back as 256 bytes a row -- so the manifest carries it and the
+    count is passed explicitly rather than inferred.
+    """
+    packed = np.load(directory / FINGERPRINTS)
+    bits = manifest.get("fingerprint_bits")
+    if not bits:
+        raise BundleError(
+            f"service bundle at {directory} does not say how wide its "
+            f"fingerprints are; re-export it"
+        )
+    return np.unpackbits(packed, axis=1, count=int(bits))
 
 
 def load_bundle(directory: Path) -> Bundle:
@@ -295,7 +327,7 @@ def load_bundle(directory: Path) -> Bundle:
         model=joblib.load(directory / MODEL),
         targets=targets,
         protein_features=protein_features,
-        fingerprints=np.load(directory / FINGERPRINTS),
+        fingerprints=_unpack_fingerprints(directory, manifest),
         measurements=pd.read_parquet(directory / MEASUREMENTS),
         reliability=pd.read_parquet(directory / RELIABILITY),
         calibration=calibration,

@@ -10,6 +10,20 @@ project:
                                   # mean and spread, never a single run
   report_languages: ["tr", "en"]  # tables and logs are emitted in both
 
+# Where the data comes from. The service bundle redistributes tables derived
+# from ChEMBL under CC BY-SA 3.0, so the release has to travel with them:
+# `14_export_service_artifacts.py` writes `chembl_version` into the manifest
+# and it was shipping null, because this block did not exist.
+#
+# READ OFF the dump itself, not from a comment:
+#   sqlite> SELECT name FROM version;  ->  'ChEMBL_37'
+# The same table names the dependencies the release was built with; the two
+# that matter elsewhere in this project are recorded next to it.
+data_sources:
+  chembl_version: 37
+  chembl_release: "ChEMBL Release 37"
+  uniprot_release: "Swiss-Prot 2025_03"   # component_sequences, K66's domains
+
 paths:
   chembl_sqlite: "data/raw/chembl/chembl.db"
   uniprot_fasta: "data/raw/uniprot/human_targets.fasta"
