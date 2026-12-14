@@ -2535,6 +2535,88 @@ K68 (test katmanı iç bölmesi)
 
 ---
 
+## K75 — Hastalık katmanı Open Targets'tan geliyor, ve kapsam ölçüldü
+
+**Karar.** Zincirin son halkası kuruldu: `scripts/15_pull_disease_layer.py`
+hedefleri Open Targets'a eşliyor ve hedef başına skoru en yüksek 20 ilişkiyi
+`data/interim/target_diseases.parquet` dosyasına yazıyor. K32 bu katmanı
+önceden kararlaştırmıştı; burada yazılan onun *uygulaması* ve ölçümü.
+
+**Önce kapsam ölçüldü, sonra kod yazıldı.** K32'nin şartı buydu: zincir
+(ChEMBL hedef → UniProt accession → Ensembl gen → Open Targets) her adımda
+kayıplı ve *ölçülmeyen kayıp raporlanamaz*. Ölçüm, 14 Aralık 2026:
+
+| Adım | Sayı | Oran |
+| --- | ---: | ---: |
+| Kapsamdaki hedef (benzersiz accession) | 565 | — |
+| Ensembl genine eşlenen | 565 | %100,0 |
+| En az bir ilişkisi olan | 565 | %100,0 |
+
+Kayıp yok. Tasarımın *"kapsam düşük çıkarsa katman yalnız eşlenebilen
+hedeflerde gösterilir"* yedek planı bu sürümde gerekmedi. Sayı yine de
+yazılı duruyor, çünkü sonraki bir Open Targets sürümünde düşerse bunun
+görünmesi gerekiyor.
+
+### Eşleme doğrulanıyor, güvenilmiyor
+
+`mapIds` bir **arama** ucu. Tanımadığı bir accession'a "bulamadım" demiyor;
+en iyi tahminlerini sıralı olarak döndürüyor. Bu yüzden bir isabet ancak
+Open Targets'ın kendi `uniprot_swissprot` kimliği sorulan accession'a
+**eşitse** kabul ediliyor.
+
+Bu, katmanın tek taşıyıcı kontrolü. Doğrulanmamış bir isabet başka bir genin
+hastalıklarını bu hedefe asardı — ve satır kusursuz görünürdü: skor, hastalık
+adı, terapötik alan, hepsi yerinde. Aşağıda hiçbir şey fark etmezdi. Negatif
+iddia `tests/test_disease_layer.py`'de sabitli: sıralamada birinci gelen
+yanlış gen reddediliyor, tek isabet olsa bile.
+
+### "Hastalık" demek tam doğru değil
+
+Ölçerken çıktı ve kaydedilmeye değer: en kalabalık terapötik alan 4.378
+satırla `phenotype`. İçinde GWAS'tan gelen *saç rengi*, *alkol tüketimi* gibi
+satırlar var. Bunlar Open Targets'ın kendi deyimiyle hedef–**özellik**
+ilişkileri; katmanın adı "hastalık" ama kapsamı daha geniş. Arayüzde her
+satırın yanında alan adı yazılı duruyor, böylece okuyan hangi tür terime
+baktığını görüyor. Tez metninde de "hedef–hastalık" değil "hedef–özellik
+ilişkisi" demek daha doğru.
+
+### Tam liste saklanmıyor
+
+Hedef başına en yüksek 20 ilişki tutuluyor. Kapsamdaki hedeflerin gerçek
+ilişki sayısı ortanca **496**, en az 36, en çok **5.860** (EGFR). Hepsini
+saklamak ~750 bin satır ve paket bütçesini (K74'ten sonra 61 MB) aşan bir
+dosya demekti; ürün bir hedefin hastalık bağlamını gösteriyor, katalog değil.
+
+### Skor tahminle birleştirilmiyor
+
+Tasarımın sıralama kuralı burada da geçerli: ilişki skoru ile tahmin edilen
+aktivite **çarpılmıyor ya da toplanmıyor**. İki ayrı sütun, iki ayrı sıralama.
+Çekim sorgusu birleşik bir skor alanını zaten istemiyor, ve bir test bunu
+sorgu metninde sabitliyor — çünkü böyle bir alan ilk olarak "sıralama için"
+diye eklenirdi.
+
+### Kapsamadığı
+
+Open Targets sekiz kaynak için **etki yönü** değerlendirmesi sunuyor ve
+tasarım bunu doğrudan arayüze koymayı planlıyordu. Bu çekim onu getirmiyor:
+yön bilgisi ilişki satırında değil, kanıt (`evidences`) kayıtlarının içinde
+ve hastalık başına ayrı sorgu gerektiriyor. Atlanmadı, yapılmadı — ve
+tasarımın kapatılamayan satırı yerinde duruyor: *bir hedefe bağlanmak o
+hedefi aktive mi inhibe mi ettiğini söylemez.*
+
+Open Targets ilişki skorlarını her veri sürümünde yeniden hesaplıyor. Sürüm
+(**26.09**), API sürümü ve çekim tarihi hem `docs/versions.md` dosyasına hem
+`data/interim/open_targets_version.json` içine yazıldı; tezdeki her hastalık
+sayısı bu sürüme ait.
+
+**Nerede / Where:** bu kayıt; `scripts/15_pull_disease_layer.py`,
+`config/config.yaml` (`disease_layer`), `tests/test_disease_layer.py`,
+`reports/tables/16_hastalik_katmani.md`, `docs/versions.md`, K32 (katmanın
+kendisi), K74 (paket bütçesi)
+
+
+---
+
 ## Açık sorular / Open questions
 
 - **Tez formatı.** Bölümün zorunlu şablonu henüz verilmedi. Geldiğinde K5

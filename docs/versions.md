@@ -63,3 +63,30 @@ most recent release as of 2026-10-26.
 - SHA-256: `33c203740555f96067710cdfc1c3c55d890660e5908ec5cbf5817492c290d281`
 - Downloaded / İndirilme tarihi: 2026-10-27
 - Source / Kaynak: https://ftp.ebi.ac.uk/pub/databases/chembl/ChEMBLdb/releases/chembl_37/
+
+## UniProt
+
+Hedef dizileri ve `accession` kimlikleri buradan; hastalık katmanının eşleme
+zinciri de bu kimlikler üzerinden yürüyor.
+
+- Release / Sürüm: **Swiss-Prot 2025_03**
+- Kapsam: yalnız Swiss-Prot (elle doğrulanmış); TrEMBL kayıtları kullanılmıyor
+
+## Open Targets Platform
+
+Hastalık katmanı (K32). `scripts/15_pull_disease_layer.py` her çekimde sürümü
+API'den okuyup `data/interim/open_targets_version.json` dosyasına yazıyor;
+aşağıdaki satırlar o dosyadan.
+
+- Data release / Veri sürümü: **26.09**
+- API: 26.9.0 (`https://api.platform.opentargets.org/api/v4/graphql`)
+- Pulled / Çekim tarihi: 2026-12-14
+- Lisans: platform CC0, **ama kaynak başına ayrı lisanslar işliyor** — bu
+  yüzden her ilişki satırı kaynak kırılımını da taşıyor
+- Eşleme kapsamı: 565/565 hedef (%100), her biri Open Targets'ın kendi
+  `uniprot_swissprot` kimliği sorulan accession'a eşit olduğu için kabul
+  edildi. Ölçüm: [`reports/tables/16_hastalik_katmani.md`](../reports/tables/16_hastalik_katmani.md)
+
+**Sürüm uyarısı.** Open Targets ilişki skorlarını her veri sürümünde yeniden
+hesaplıyor; 26.09'da ölçülen bir skor sonraki sürümde aynı kalmıyor. Tezdeki
+her hastalık sayısı bu sürüme aittir.

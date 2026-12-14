@@ -567,6 +567,49 @@ evaluation:
 # calibration residual is looked at, because a quantile chosen after seeing
 # its own coverage is not a conformal quantile.
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# The disease layer (design K32)
+# ---------------------------------------------------------------------------
+#
+# The mapping chain is ChEMBL target -> UniProt accession -> Ensembl gene ->
+# Open Targets. Every step can lose rows, and K32 says the loss is measured
+# and written down rather than discovered later.
+#
+# MEASURED, 14 December 2026: 565 of the 565 served targets resolve, i.e.
+# 100%, each one verified by Open Targets' own `uniprot_swissprot` id being
+# equal to the accession asked about. The design's "if coverage is low, show
+# the layer only for mappable targets" fallback is therefore not needed; the
+# number is recorded so that a later release dropping below it is visible.
+#
+# The association score and the predicted activity are NEVER multiplied or
+# summed (design, "Sıralama kuralı"): they are different kinds of evidence
+# and a combined score would have no scientific basis. They travel as two
+# columns and the interface ranks by one or the other, never by a blend.
+disease_layer:
+  api: "https://api.platform.opentargets.org/api/v4/graphql"
+
+  # Top associations kept per target. ABL1 alone has 1,340 and EGFR 5,860;
+  # the product shows a target's disease context, not a catalogue, and the
+  # bundle has a size budget to keep (K71, K74's 61 MB).
+  diseases_per_target: 20
+
+  # Targets per request. The API accepts a list of Ensembl ids.
+  batch_size: 25
+
+  # Seconds between calls. Not a published rate limit -- plain politeness to
+  # a free public service.
+  pause_seconds: 1.0
+
+  # A hit counts only when Open Targets' own `uniprot_swissprot` id equals
+  # the accession queried. `mapIds` is a search endpoint and will return near
+  # matches; an unverified hit would attach another gene's diseases to a
+  # target, which is the kind of error nobody notices.
+  require_exact_uniprot: true
+
+  # Kept per association, because the platform is CC0 but its sources carry
+  # their own licences and the design says the breakdown is preserved.
+  keep_datasource_scores: true
+
 confidence:
   # TERMINOLOGY, and it is load-bearing: what this produces is a PREDICTION
   # interval, not a confidence interval. A confidence interval covers a
